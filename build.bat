@@ -4,13 +4,15 @@ cd /d "%~dp0"
 if not exist .venv py -m venv .venv || goto :fail
 call .venv\Scripts\activate.bat || goto :fail
 python -m pip install --upgrade pip
-python -m pip install PySide6 numpy librosa pyinstaller || goto :fail
+python -m pip install -r requirements.txt numpy librosa pyinstaller || goto :fail
 
 python make_icon.py || goto :fail
 
 pyinstaller --noconfirm --clean --windowed --onedir --name Nocturne ^
   --contents-directory "." --icon nocturne.ico ^
-  --collect-all librosa --hidden-import lyric_engine ^
+  --collect-all librosa --collect-all cryptography ^
+  --collect-all googleapiclient --collect-all google_auth_oauthlib ^
+  --hidden-import lyric_engine ^
   main.py || goto :fail
 
 rem Salin fail tambahan (kalau ada) ke sebelah Nocturne.exe

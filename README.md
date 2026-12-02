@@ -1,160 +1,97 @@
-<img src="nocturne_icon_exact.png" alt="nocturne studio" width="400">
+<div align="center">
+  <img src="nocturne_logo.svg" alt="nocturne studio" width="220">
+  <h1>nocturne</h1>
+  <p>A desktop songwriting studio with a real-time rhyme highlighter, phonetic analysis, and integrated beat playback.</p>
+  <p><strong>Latest Release:</strong> <code>v1.2.0</code> · Windows</p>
+</div>
 
-# nocturne
+<p align="center">
+  <img src="screenshot_v1.2.0.png" alt="Nocturne v1.2.0 lyric workspace with track tabs and compact header controls" width="100%">
+</p>
 
-**nocturne** is a songwriting app with a rhyme highlighter. It brings lyric writing, rhyme tools and beat playback together in one themed desktop workspace.
+---
 
-> **Status:** v1.1.1
+## What's New in v1.2.0
 
-<img width="1482" height="942" alt="{398839CD-62E4-478E-B1D8-F198D2BF9B9F}" src="https://github.com/user-attachments/assets/de63aa7d-2544-4b5c-8bbf-77d61b7970ee" />
+* **Unified Dark-Obsidian UI:** Locked monochrome palette (`#0E0E13` / `#16171A` surfaces, `1px #232529` hairlines, muted periwinkle accents) across Home, Lyrics, Analysis, and Tools, with vector line icons and improved keyboard focus/accessibility.
+* **Neutral Home Dashboard & Browser Tabs:** Launches into a time-aware greeting dashboard with track search, recent track cards, and a Quick Scrapbook. Tracks open as browser-style tabs in **Track Explorer** without auto-creating placeholder files.
+* **Compact Header & Popup-Free Canvas:** Single `46px` lyric header with a live `11–36 pt` font slider and centred title. Removed flickering hover tooltips while keeping tag autocomplete (`@` / `[`) and right-click actions intact.
+* **Aligned Right Inspector & Full-Height Rhyme Tab:** Grid-aligned **Inspector** (`Syllables`, `Stemp`, `Rhyme Highlight`, `Status`, collapsible tools/status sections, and **SOLID CADENCE** ring) paired with a full-height **Rhyme** tab that dynamically scales suggestion counts to window height and inserts picks directly into the active editor.
+* **Lyric Project List & Lexicon Tools:** The **Lyrics** tab opens on a searchable project list with status tracking (`Work in Progress`, `Draft`, `Completed`) and stats pills; **Tools** provides an offline-ready Lexicon manager for curated packs, GitHub word lists, and custom slang.
+* **Live Beat Transport:** Real audio-derived waveform on a `58px` transport deck with direct click-to-load (`No audio file. Load here.`), one-click unload (`×`), speaker-click mute, and exact-position pause/resume.
+* **Profile Re-Keying & Stability Fixes:** Renaming, duplicating, or restoring an encrypted profile automatically re-encrypts vault files under the new folder key, alongside restored panel layout persistence and cleaner literal section headers.
 
-## What's New in v1.1.1
-### UI & Layout
-
-* **Full-screen layout:** Raised the floating auto-scroll panel slightly with a bottom black gradient fade so it no longer clips against the taskbar.
-* **Song structure background (`[` / `@`):** Fixed the background turning transparent when typing structure tags; it now matches the active theme's background color.
-* **Rhyme color bar:** Added a **Clean Up Lyrics** tool next to the rhyme color bar to format messy lyrics (capitalizing line starts, removing stray commas/periods, and adding missing structure tags).
-
-### Vault & Song Management
-
-* **Renaming songs:** Fixed top-bar renaming so it renames the existing lyric file in the Vault instead of creating a duplicate file. New files are now only created when clicking **New**.
-* **Full Vault context menu:** Added a right-click menu with actions matching the app's features.
-
-### Rhyme Engine, Checker & Pen Meter
-
-* **Live mode in Rhyme Checker:** Synced Rhyme Checker with Live Mode so it automatically checks selected bars and upcoming bars as you work.
-* **Broader & near-rhyme detection:** Improved rhyme detection for missed words (such as matching Malay words like *"palat"* with *"bulat"*, *"kilat"*, and *"kiblat"*) and added near-rhyme matching.
-* **Slant rhymes in downloaded packs:** Expanded the **Slant** tab for downloaded packs beyond the local dictionary to include slant rhymes, near rhymes, and shared vowel or rhythm matches (e.g., *"enemies"* matching *"remedies [near]"*, *"memories"*, *"friendly"*, and *"tennis"*).
-* **Match percentages on pack rhymes:** Added match score percentages to downloaded rhyme pack pills (e.g., `homies [92%]`).
-* **Pen Meter:** Added near-rhyme data to the Pen Meter readout.
+---
 
 ## Features
 
-### Lyric editor & Rhyme tools
+### Workspace & Navigation
+* **Five-View Studio:** Dedicated tabs for **Home**, **Lyrics**, **Analysis**, **Tools**, and **Settings**.
+* **Home Dashboard:** Time-aware studio greeting, track search & filter, recent-track cards with waveform thumbnails, and a **Quick Scrapbook** for loose bars.
+* **Track Explorer & Library:** Browser-style open tabs with hover close buttons, saved project list with live previews, and soft-delete to the OS Recycle Bin / Trash.
+* **Flexible Layout:** Collapsible right-hand inspector and resizable panels with remembered widths and visibility.
 
-* Rhyme highlighting for end and internal rhymes, with optional near-rhyme underlines
-* Highlighting by rhyming syllable or by whole word
-* Live syllable counter for each bar, with flow cadence warnings
-* Rhyme lookup with filters for English (EN), Bahasa Melayu (BM), language packs and slant rhymes
-* **Rhyme Checker** for direct side-by-side phonetic comparison and rhyme score percentage
-* Search within the current lyrics
-* Full-screen lyric preview with auto-scroll
-* Scrapbook for loose bars, hooks and ideas
-* **Lyrics Analyzer** for offline craft feedback, targeted exercises, and structural planning
-* PDF lyric export
+### Lyric Editor & Rhyme Tools
+* **Live Rhyme Highlighting:** End and internal rhyme detection with optional near-rhyme underlines, highlighting by rhyming syllable or whole word.
+* **Cadence & Structure:** Live per-bar syllable gutter with flow cadence warnings, inline syllable markers, and a `11–36 pt` live font-size slider.
+* **Offline Rhyme Lookup:** Filter rhymes across **English (EN)**, **Bahasa Melayu (BM)**, **Language Packs**, and **Slant Rhymes**, plus custom slang and GitHub word list imports.
+* **Rhyme Checker & Lyrics Analyzer:** Side-by-side phonetic similarity scorer, **Pen Meter** rating breakdown, targeted craft exercises, and PDF lyric export.
+* **Full-Screen Preview:** Distraction-free reading mode with endless auto-scroll (disabled while live `SYNC` is active).
 
-### Beat player
+### Beat Player & Profiles
+* **Integrated Beat Deck:** Load, play, and loop `WAV`, `MP3`, or `FLAC` files with waveform scrubbing and timestamp markers pinned from the player or waveform.
+* **Multi-Profile Vaults:** Up to 9 isolated profiles with custom avatars, optional 4–8 digit PIN lock (salted PBKDF2 + authenticated AES-GCM encryption), local `.zip` backup/restore, and passphrase-encrypted **Google Drive** backups.
 
-* Load, play and loop beats
-* Metronome with Off, On and Auto modes, plus 4/4, 3/4 and 6/8 time signatures
-* Tap tempo and manual downbeat sync
-* Timestamp markers and lyric line timestamps
+---
 
-### Pen Meter
+## Keyboard Shortcuts
 
-* Rates your lyrics and opens a detailed scorecard
+| Shortcut | Context | Action |
+| :--- | :--- | :--- |
+| `Ctrl+F` | Editor | Search within the current lyrics |
+| `Ctrl+M` | Global | Pin a marker at the current beat position |
+| `Ctrl+T` | Editor | Insert a timestamp on the current lyric line |
+| `Space` | Player / Waveform | Play or pause the beat from its current position |
+| `Space` | Full-Screen Preview | Start or pause auto-scroll |
+| `Esc` | Lyric Search Open | Clear and hide the lyrics search bar |
+| `Esc` | Full-Screen Preview | Exit full-screen preview |
+| `Esc` / `Ctrl+W` | Outside Text Fields | Save pending edits, close the active track, and return to Home |
 
-### Vault
-
-* Save, search and reopen tracks
-* Recycle bin for restoring deleted tracks
-
-### Profiles
-
-* Up to 9 profiles, each with a unique name
-* Custom avatars
-* Optional PIN lock with encryption of profile data
-* Rename, duplicate, delete, back up and restore (`.zip`)
-
-### Customization
-
-* Dynamic UI themes (including Monochrome Noir) with automatic contrast adjustment
-* Custom slang and language packs, including word list import and online search
-* Editor font, size, weight and word wrap settings
-* Auto-save, default BPM and default beat volume settings
-
-## Keyboard shortcuts
-
-| Shortcut | Action |
-| --- | --- |
-| `Ctrl+F` | Search in the current lyrics |
-| `Ctrl+M` | Pin a marker at the current beat position |
-| `Ctrl+T` | Insert a timestamp on the current lyric line |
-| `Space` | Start or pause auto-scroll (full-screen preview) |
-| `Esc` | Close the full-screen preview |
+---
 
 ## Installation (Windows)
 
-1. Run `Nocturne_Setup_1.1.0-beta.exe` (or `Nocturne_v1.1.0-beta.exe`).
-2. Follow the setup wizard if using the installer.
-3. Open **Nocturne** from the Start menu or the optional desktop shortcut.
+1. Download and run `nocturne_setup_v1.2.0.exe`.
+2. Follow the setup wizard (default path: `%LOCALAPPDATA%\Programs\Nocturne`; administrator rights are not required).
+3. Launch **Nocturne** from the Start menu or desktop shortcut.
 
-The default install location is `%LOCALAPPDATA%\Programs\Nocturne`. Administrator rights are not required.
+> **Upgrading from v1.1.0:** Existing profiles and tracks are preserved automatically. As a precaution, export a backup via **Settings → Profile → Export Full Profile Backup (.ZIP)** before installing a new build.
 
-## Getting started
+### Optional: Google Drive Backup Setup
+1. Enable the **Google Drive API** in a Google Cloud project and create an OAuth client ID for a **Desktop app**.
+2. Download the OAuth client JSON file and select it under **Settings → Profile → Connect to Google Drive**.
+3. Each cloud export prompts for a backup passphrase—keep it safe, as it is required to decrypt and restore the archive. OAuth credentials stay in your encrypted local profile and are excluded from backups.
 
-1. Choose a profile, or create a new one.
-2. Enter a track title and start writing.
-3. Load a beat from the **beat player** panel.
-4. Use **Rhyme Checker** on the right panel to test two words side by side, or click **Analyze** under the scrapbook for a full craft breakdown.
-5. Click **Save Track** to keep your work in the vault.
+---
 
-## Running from source
+## Quick Start
 
-You need Python 3 and the project files, including `main.py` and `lyric_engine.py`.
+1. Select an existing profile or create a new one.
+2. Click **+ New Track** (or open a project from **Home** / **Lyrics**) and enter a title.
+3. Click **No audio file. Load here.** in the bottom transport bar to load a beat, then pin section markers as needed.
+4. Write in the centre canvas—use the right rail to inspect rhymes, compare two words with **Rhyme Checker**, or view your **Pen Meter** score.
+5. Save your progress with **Save Track** (or rely on auto-save).
 
+---
+
+## Running & Building from Source
+
+### Prerequisites
+* Python 3.10+
+* Project files (`main.py`, `lyric_engine.py`, `requirements.txt`)
+* [FFmpeg](https://ffmpeg.org/) *(recommended as a fallback decoder for beat audio)*
+
+### Run Locally
 ```bash
-pip install PySide6 numpy librosa
+pip install -r requirements.txt numpy librosa
 python main.py
-```
-
-[FFmpeg](https://ffmpeg.org/) is recommended. It is used as a fallback when beat audio cannot be read directly.
-
-## Building from source (Windows)
-
-If you want to compile the standalone executable and Windows installer yourself instead of downloading from Releases:
-
-### 1. Build the executable
-
-1. Double-click `build.bat`. An internet connection is required to install dependencies, and the process may take a few minutes.
-2. Once finished, the compiled files will be located in `dist\Nocturne\`.
-3. If you add extra dependencies to `lyric_engine.py`, append those package names to the `pip install` line inside `build.bat`.
-
-### 2. Test before packaging
-
-Run `dist\Nocturne\Nocturne.exe` and verify the core features:
-
-* Create a profile and save a track
-* Load an MP3 beat and test the metronome in **AUTO** mode
-* Check rhymes, **Rhyme Checker**, and **Lyrics Analyzer**
-* Export a PDF and create a `.zip` backup
-
-> **Troubleshooting:** If the app closes immediately on launch, change `--windowed` to `--console` in `build.bat`, rebuild, and run `Nocturne.exe` from Command Prompt to inspect the error traceback.
-
-### 3. Create the installer
-
-1. Open `installer.iss` with [Inno Setup](https://jrsoftware.org/isinfo.php) and press **Compile** (`F9`).
-2. The resulting installer will be generated at `output\Nocturne_Setup_1.1.0-beta.exe` (your local test `profiles` folder is automatically excluded).
-
-### 4. Verify offline data & licensing
-
-Before redistributing your build, test the installer on a clean machine, Windows Sandbox, or VM without Python installed—and verify everything works with the internet turned off:
-
-* **Offline corpora (`lyric_engine.py`):** `main.py` calls `ensure_offline_corpora()` on startup. Make sure any downloaded or cached phonetic/dictionary files are copied into your distribution if you need 100% offline support out of the box.
-* **Fonts (SF Pro vs. Inter):** The app attempts to fetch SF Pro from a third-party GitHub repository if missing. Because Apple's license restricts bundling and redistributing SF Pro, do not include it in your installer—consider switching to an open-source font like **Inter** for public distribution.
-* **FFmpeg:** If you bundle FFmpeg with your build, ensure you comply with the license terms of the build you choose (LGPL or GPL).
-
-## Your data
-
-Profiles are stored in the `profiles` folder inside the app directory.
-
-* Export a profile backup regularly, especially before updating or uninstalling.
-* Keep your PIN somewhere safe.
-
-## Internet use
-
-Core features—including the **Rhyme Engine**, **Rhyme Checker**, **Pen Meter**, and **Lyrics Analyzer**—work completely offline. An internet connection is only used for optional online word list downloads or fetching missing SF Pro font files.
-
-## Credits
-
-© 2026. Made by Adan, with help from Gemini and Claude.

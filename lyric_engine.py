@@ -16,6 +16,8 @@ import threading
 import gc
 import time
 from collections import defaultdict
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.exceptions import InvalidTag
 
 try:
     import pronouncing
@@ -35,8 +37,13 @@ except Exception:
 _ACTIVE_PROFILE_KEYS: dict[str, bytes] = {}
 
 def set_active_profile_key(profile_dir: str, raw_key: bytes):
-    if profile_dir and raw_key:
-        _ACTIVE_PROFILE_KEYS[os.path.abspath(profile_dir)] = raw_key
+    if not profile_dir:
+        return
+    abs_dir = os.path.abspath(profile_dir)
+    if raw_key:
+        _ACTIVE_PROFILE_KEYS[abs_dir] = raw_key
+    else:
+        _ACTIVE_PROFILE_KEYS.pop(abs_dir, None)
 
 
 def derive_profile_crypto_key(secret_material: str, salt_hex: str) -> bytes:
@@ -61,19 +68,29 @@ def _derive_profile_key_from_disk(profile_dir: str) -> bytes:
         try:
             with open(meta_path, "r", encoding="utf-8") as f:
                 meta = json.load(f)
-        except Exception:
-            meta = {}
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Could not read profile security metadata: {exc}") from exc
+        if not isinstance(meta, dict):
+            raise ValueError("Profile security metadata must be a JSON object.")
 
     salt_hex = meta.get("crypto_salt")
     if not salt_hex:
         salt_hex = secrets.token_hex(16)
         meta["crypto_salt"] = salt_hex
+        os.makedirs(profile_dir, exist_ok=True)
+        tmp_path = meta_path + ".tmp"
         try:
-            os.makedirs(profile_dir, exist_ok=True)
-            with open(meta_path, "w", encoding="utf-8") as f:
+            with open(tmp_path, "w", encoding="utf-8") as f:
                 json.dump(meta, f, indent=2)
-        except Exception:
-            pass
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, meta_path)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+
+    if meta.get("pin_hash"):
+        raise PermissionError("This profile is locked and must be unlocked before reading it.")
 
     fallback_secret = f"nocturne_open_vault_{os.path.basename(abs_dir)}_{salt_hex}"
     key = derive_profile_crypto_key(fallback_secret, salt_hex)
@@ -97,42 +114,56 @@ def _xor_ctr_stream(data: bytes, enc_key: bytes, nonce: bytes) -> bytes:
 
 def encrypt_profile_payload(payload_obj, profile_dir: str, override_key: bytes | None = None) -> dict:
     raw_key = override_key or _derive_profile_key_from_disk(profile_dir)
-    enc_key, mac_key = raw_key[:32], raw_key[32:]
     plaintext = json.dumps(payload_obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    nonce = secrets.token_bytes(16)
-    ciphertext = _xor_ctr_stream(plaintext, enc_key, nonce)
-    tag = hmac.new(mac_key, b"NOCTURNE_ENC_V1" + nonce + ciphertext, hashlib.sha256).digest()
+    nonce = secrets.token_bytes(12)
+    ciphertext = AESGCM(raw_key[:32]).encrypt(nonce, plaintext, b"NOCTURNE_ENC_V2")
     return {
-        "__nocturne_enc__": 1,
+        "__nocturne_enc__": 2,
         "nonce": base64.b64encode(nonce).decode("ascii"),
-        "tag": base64.b64encode(tag).decode("ascii"),
         "data": base64.b64encode(ciphertext).decode("ascii"),
     }
 
 
 def decrypt_profile_payload(raw_obj, profile_dir: str, override_key: bytes | None = None):
-    if not isinstance(raw_obj, dict) or raw_obj.get("__nocturne_enc__") != 1:
+    if not isinstance(raw_obj, dict) or raw_obj.get("__nocturne_enc__") not in (1, 2):
         return raw_obj
     raw_key = override_key or _derive_profile_key_from_disk(profile_dir)
-    enc_key, mac_key = raw_key[:32], raw_key[32:]
     nonce = base64.b64decode(raw_obj["nonce"])
-    tag = base64.b64decode(raw_obj["tag"])
     ciphertext = base64.b64decode(raw_obj["data"])
-    expected_tag = hmac.new(mac_key, b"NOCTURNE_ENC_V1" + nonce + ciphertext, hashlib.sha256).digest()
-    if not hmac.compare_digest(tag, expected_tag):
-        raise ValueError("Invalid profile encryption key or tampered file.")
-    plaintext = _xor_ctr_stream(ciphertext, enc_key, nonce)
+    if raw_obj["__nocturne_enc__"] == 2:
+        try:
+            plaintext = AESGCM(raw_key[:32]).decrypt(nonce, ciphertext, b"NOCTURNE_ENC_V2")
+        except InvalidTag as exc:
+            raise ValueError("Invalid profile encryption key or tampered file.") from exc
+    else:
+        enc_key, mac_key = raw_key[:32], raw_key[32:]
+        tag = base64.b64decode(raw_obj["tag"])
+        expected_tag = hmac.new(mac_key, b"NOCTURNE_ENC_V1" + nonce + ciphertext, hashlib.sha256).digest()
+        if not hmac.compare_digest(tag, expected_tag):
+            raise ValueError("Invalid profile encryption key or tampered file.")
+        plaintext = _xor_ctr_stream(ciphertext, enc_key, nonce)
     return json.loads(plaintext.decode("utf-8"))
 
 
 def write_encrypted_profile_json(filepath: str, payload_obj, profile_dir: str, override_key: bytes | None = None):
     os.makedirs(os.path.dirname(filepath), exist_ok=True)
     envelope = encrypt_profile_payload(payload_obj, profile_dir, override_key=override_key)
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(envelope, f, indent=2)
+    tmp_path = filepath + ".tmp"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(envelope, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp_path, filepath)
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
 
 
-def read_encrypted_profile_json(filepath: str, profile_dir: str, default=None, override_key: bytes | None = None):
+def read_encrypted_profile_json(
+    filepath: str, profile_dir: str, default=None, override_key: bytes | None = None,
+    raise_errors: bool = False,
+):
     if not os.path.exists(filepath):
         return default
     try:
@@ -140,7 +171,121 @@ def read_encrypted_profile_json(filepath: str, profile_dir: str, default=None, o
             raw = json.load(f)
         return decrypt_profile_payload(raw, profile_dir, override_key=override_key)
     except Exception:
+        if raise_errors:
+            raise
         return default
+
+
+def migrate_profile_encryption(profile_dir: str) -> int:
+    """Upgrade plaintext and legacy profile JSON files to AES-GCM envelopes."""
+    files = []
+    for root, _, names in os.walk(profile_dir):
+        for name in names:
+            if name == "profile_meta.json" or name.endswith(".tmp") or not name.endswith(".json"):
+                continue
+            files.append(os.path.join(root, name))
+
+    pending = []
+    for filepath in files:
+        with open(filepath, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if isinstance(raw, dict) and raw.get("__nocturne_enc__") == 2:
+            decrypt_profile_payload(raw, profile_dir)
+            continue
+        if isinstance(raw, dict) and "__nocturne_enc__" in raw and raw.get("__nocturne_enc__") != 1:
+            raise ValueError(f"Unsupported profile encryption version in {filepath}.")
+        pending.append((filepath, decrypt_profile_payload(raw, profile_dir)))
+
+    for filepath, payload in pending:
+        write_encrypted_profile_json(filepath, payload, profile_dir)
+    return len(pending)
+
+
+def rotate_profile_dir_key(old_profile_dir: str, new_profile_dir: str) -> tuple[int, int]:
+    """Re-encrypt every profile file after a rename/clone/restore changes the folder name.
+
+    The at-rest key is derived from the folder basename, so moved or copied files
+    must be rewritten under the new name's key or they become unreadable. Profiles
+    locked with a PIN use a PIN-derived key (folder-name independent) and are left
+    untouched.
+
+    Returns ``(rewritten, unreadable)``: files re-keyed, and files that could not be
+    decrypted with either key (left untouched so no data is ever destroyed).
+    """
+    old_profile_dir = os.path.abspath(old_profile_dir)
+    new_profile_dir = os.path.abspath(new_profile_dir)
+    if old_profile_dir == new_profile_dir:
+        return (0, 0)
+
+    meta = {}
+    try:
+        with open(os.path.join(new_profile_dir, "profile_meta.json"), "r", encoding="utf-8") as f:
+            meta = json.load(f)
+    except Exception:
+        meta = {}
+    salt_hex = meta.get("crypto_salt")
+    if not salt_hex:
+        return (0, 0)
+
+    old_base = os.path.basename(old_profile_dir)
+    new_base = os.path.basename(new_profile_dir)
+    if meta.get("pin_hash"):
+        active_key = _ACTIVE_PROFILE_KEYS.get(old_profile_dir)
+        if active_key:
+            set_active_profile_key(new_profile_dir, active_key)
+            if not os.path.exists(old_profile_dir):
+                set_active_profile_key(old_profile_dir, None)
+        return (0, 0)
+
+    old_key = derive_profile_crypto_key(f"nocturne_open_vault_{old_base}_{salt_hex}", salt_hex)
+    new_key = derive_profile_crypto_key(f"nocturne_open_vault_{new_base}_{salt_hex}", salt_hex)
+
+    files = [
+        os.path.join(new_profile_dir, fn)
+        for fn in os.listdir(new_profile_dir)
+        if fn.endswith(".json")
+    ]
+    for sub in ("tracks_vault",):
+        sub_dir = os.path.join(new_profile_dir, sub)
+        if os.path.isdir(sub_dir):
+            files += [
+                os.path.join(sub_dir, fn)
+                for fn in os.listdir(sub_dir)
+                if fn.endswith(".json")
+            ]
+
+    rewritten = unreadable = 0
+    for fp in sorted(files):
+        try:
+            with open(fp, "r", encoding="utf-8") as f:
+                raw = json.load(f)
+        except Exception:
+            continue
+        if not isinstance(raw, dict) or raw.get("__nocturne_enc__") not in (1, 2):
+            continue
+        try:
+            decrypt_profile_payload(raw, new_profile_dir, override_key=new_key)
+            continue  # already keyed for the new folder name
+        except Exception:
+            pass
+        try:
+            data = decrypt_profile_payload(raw, old_profile_dir, override_key=old_key)
+        except Exception:
+            unreadable += 1
+            continue
+        envelope = encrypt_profile_payload(data, new_profile_dir, override_key=new_key)
+        try:
+            with open(fp, "w", encoding="utf-8") as f:
+                json.dump(envelope, f, indent=2)
+        except Exception:
+            unreadable += 1
+            continue
+        rewritten += 1
+    set_active_profile_key(new_profile_dir, new_key)
+    if not os.path.exists(old_profile_dir):
+        set_active_profile_key(old_profile_dir, None)
+    return (rewritten, unreadable)
+
     
 @lru_cache(maxsize=16384)
 def _all_cmu_pronunciations(word_low: str) -> tuple:
@@ -184,7 +329,7 @@ def _rhyming_part(phones) -> str:
 
 
 # =====================================================================
-# CURATED ONLINE CATALOG (COMPATIBLE WITH LexiconManagerDialog)
+# CURATED ONLINE CATALOG (USED BY THE TOOLS > LEXICON ADD-ONS PAGE)
 # =====================================================================
 ONLINE_CURATED_CATALOG = [
     {
@@ -1502,8 +1647,6 @@ def analyze_lyrics(
 _RHYME_PART_INDEX: dict[str, list[tuple[str, int]]] = {}
 # Local near-rhyme buckets: first-vowel family -> last-vowel family -> entries.
 _NEAR_INDEX: dict[str, dict[str, list[tuple]]] = {}
-_BM_RHYME_INDEX: list[tuple[str, dict]] = []
-_BM_RHYME_INDEX_SIG: tuple[int, ...] = (-1,)
 
 # Slant-tab tuning. Near rhymes are ranked, not just filtered, so a shared
 # stressed vowel + similar coda lands above a merely assonant word.
@@ -1734,27 +1877,6 @@ def _build_cmu_indexes() -> None:
     for family in _NEAR_INDEX.values():
         for group in family.values():
             group.sort(key=lambda item: (len(item[0]), item[0]))
-
-
-def _get_bm_rhyme_pool() -> list[tuple[str, dict]]:
-    global _BM_RHYME_INDEX, _BM_RHYME_INDEX_SIG
-    sig = (len(BM_LEXICON_HINTS), len(LEXICON.active_pack_words), LEXICON.version)
-    if _BM_RHYME_INDEX and _BM_RHYME_INDEX_SIG == sig:
-        return _BM_RHYME_INDEX
-
-    bm_words = set(BM_LEXICON_HINTS)
-    for w in LEXICON.active_pack_words:
-        if LEXICON.active_pack_lang.get(w, "BM") == "BM":
-            bm_words.add(w)
-
-    built = []
-    for w in sorted(bm_words):
-        prof = LEXICON.get_phonetic_profile(w, force_lang="BM")
-        if prof["units"]:
-            built.append((w, prof))
-    _BM_RHYME_INDEX = built
-    _BM_RHYME_INDEX_SIG = sig
-    return _BM_RHYME_INDEX
 
 
 def _vowel_positions(phones: tuple[str, ...]) -> list[int]:
@@ -2581,7 +2703,7 @@ def rate_lyrics_comprehensive(
 
 
 # =====================================================================
-# NETWORK HELPERS FOR LexiconManagerDialog (ONLINE PACK DOWNLOADER)
+# NETWORK HELPERS FOR THE LEXICON ADD-ONS PAGE (ONLINE PACK DOWNLOADER)
 # =====================================================================
 def fetch_url_text(url: str, timeout: int = 20) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": "NOCTURNE-Lyricist-DAW/1.0"})
@@ -2648,16 +2770,32 @@ def fetch_repo_wordlist_files(repo_full_name: str, branch: str = "main") -> list
             })
     return files[:40]
 
+def _display_arpabet(word: str) -> str:
+    """Full ARPAbet reading of one word with stress digits removed, for the UI."""
+    try:
+        phones = LEXICON.get_phonetic_profile(word).get("phones") or []
+    except Exception:
+        return ""
+    return " ".join(re.sub(r"\d", "", str(p)).upper() for p in phones if p)
+
+
 def check_rhyme_pair(word_a: str, word_b: str) -> dict:
     """Compare two words/phrases and return phonetic similarity breakdown."""
     w1 = re.sub(r"[^a-zA-Z0-9'-]", "", (word_a or "").strip().lower())
     w2 = re.sub(r"[^a-zA-Z0-9'-]", "", (word_b or "").strip().lower())
 
     if not w1 or not w2:
-        return {"score": 0, "label": "Enter 2 words", "phon_a": "-", "phon_b": "-", "match_part": "-"}
+        return {
+            "score": 0, "label": "Enter 2 words", "phon_a": "-", "phon_b": "-",
+            "match_part": "-", "arpabet_a": "", "arpabet_b": "",
+        }
 
     if w1 == w2:
-        return {"score": 100, "label": "Identical Word", "phon_a": w1.upper(), "phon_b": w2.upper(), "match_part": w1.upper()}
+        reading = _display_arpabet(w1) or w1.upper()
+        return {
+            "score": 100, "label": "Identical Word", "phon_a": w1.upper(), "phon_b": w2.upper(),
+            "match_part": w1.upper(), "arpabet_a": reading, "arpabet_b": reading,
+        }
 
     # Analisis kedua-dua perkataan melalui enjin sedia ada
     sample_text = f"{w1}\n{w2}"
@@ -2705,6 +2843,8 @@ def check_rhyme_pair(word_a: str, word_b: str) -> dict:
         "phon_a": key_a.upper(),
         "phon_b": key_b.upper(),
         "match_part": tail_a.upper() if score >= 45 else "NONE",
+        "arpabet_a": _display_arpabet(w1),
+        "arpabet_b": _display_arpabet(w2),
     }
 
 def run_songwriting_coach(lyrics_text: str, mode: str = "critique", focus_problem: str = "") -> dict:
