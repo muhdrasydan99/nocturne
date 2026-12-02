@@ -6,7 +6,8 @@
 </div>
 
 <p align="center">
-  <img src="screenshot_v1.2.0.png" alt="Nocturne v1.2.0 lyric workspace with track tabs and compact header controls" width="100%">
+<img width="1600" height="960" alt="{11E1C637-3761-416F-B5C5-1E79F475880A}" src="https://github.com/user-attachments/assets/081f3e03-84c5-4eb9-b6b9-22a7f7a3605a" />
+
 </p>
 
 ---
