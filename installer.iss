@@ -1,11 +1,11 @@
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "1.2.1"
 
 [Setup]
 AppId={{8F3C2A71-5B9E-4D26-A1C4-7E0B9D3F6A52}
 AppName=nocturne
 AppVersion={#MyAppVersion}
 AppVerName=nocturne {#MyAppVersion}
-VersionInfoVersion=1.2.0.0
+VersionInfoVersion=1.2.1.0
 VersionInfoProductVersion={#MyAppVersion}
 VersionInfoProductName=nocturne
 VersionInfoDescription=nocturne songwriting studio
