@@ -4545,7 +4545,6 @@ class NocturneSettingsDialog(QDialog):
         self.setAttribute(Qt.WA_StyledBackground, True)
         settings_bg = OBSIDIAN_PAGE_PALETTE["bg_base"]
         settings_accent = OBSIDIAN_PAGE_PALETTE["accent"]
-        settings_primary = OBSIDIAN_PAGE_PALETTE["cadence_accent"]
         self.setStyleSheet("""
             QDialog#SettingsDialog {
                 background: #0E0E13; color: #F4F4F7; letter-spacing: 0px;
@@ -4863,9 +4862,8 @@ class NocturneSettingsDialog(QDialog):
         return super().eventFilter(watched, event)
 
     def build_ui(self):
-        settings_primary = OBSIDIAN_PAGE_PALETTE["cadence_accent"]
         settings_accent = OBSIDIAN_PAGE_PALETTE["accent"]
-        settings_bg = OBSIDIAN_PAGE_PALETTE["bg_base"]
+        settings_primary = OBSIDIAN_PAGE_PALETTE["cadence_accent"]
         # Fixed dialog size
         self.setFixedSize(940, 680)
 
@@ -6405,6 +6403,329 @@ class AboutUpdateDialog(QDialog):
 
 
 # =====================================================================
+# NEW STUDIO PROFILE — frameless creator card matching the picker chrome
+# =====================================================================
+_NEW_PROFILE_QSS = """
+QFrame#NewProfileCard {
+    background: #0E0E13; border: 1px solid #232529; border-radius: 14px;
+}
+QFrame#NewProfileHeader { background: transparent; border: none; }
+QLabel#NewProfileTitle {
+    color: #F4F4F7; font-size: 14px; font-weight: 700;
+    letter-spacing: 0px; background: transparent;
+}
+QLabel#NewProfileError {
+    color: #F0A1AC; font-size: 11px; font-weight: 600;
+    letter-spacing: 0px; background: transparent;
+}
+QPushButton#NewProfileCloseBtn {
+    background: transparent; border: 1px solid transparent; border-radius: 8px;
+    color: #8E939E; font-size: 16px; font-weight: 400; padding: 0px;
+}
+QPushButton#NewProfileCloseBtn:hover {
+    background: #232529; border-color: transparent; color: #FFFFFF;
+}
+QPushButton#NewProfileCloseBtn:focus { border-color: #34363D; color: #FFFFFF; }
+QLineEdit#NewProfileName {
+    background: #16171A; border: 1px solid #232529; border-radius: 10px;
+    color: #F4F4F7; padding: 10px 14px; font-size: 14px;
+    selection-background-color: #34363D; selection-color: #FFFFFF;
+}
+QLineEdit#NewProfileName:focus { border-color: #34363D; }
+QPushButton#NewProfileAvatarBtn {
+    background: transparent; border: 1px solid #232529; border-radius: 8px;
+    color: #B9BBBF; font-size: 12px; font-weight: 600;
+    padding: 7px 14px; min-height: 16px;
+}
+QPushButton#NewProfileAvatarBtn:hover {
+    background: #16171A; border-color: #34363D; color: #F4F4F7;
+}
+QPushButton#NewProfileAvatarBtn:focus { border-color: #A8A2CE; }
+QPushButton#NewProfileCancelBtn {
+    background: transparent; border: 1px solid #232529; border-radius: 8px;
+    color: #B9BBBF; font-size: 13px; font-weight: 600;
+    padding: 8px 16px; min-height: 18px;
+}
+QPushButton#NewProfileCancelBtn:hover {
+    background: #16171A; border-color: #34363D; color: #F4F4F7;
+}
+QPushButton#NewProfileCancelBtn:focus { border-color: #34363D; color: #FFFFFF; }
+QPushButton#NewProfileCreateBtn {
+    background: #A8A2CE; border: 1px solid #C9C4E8; border-radius: 8px;
+    color: #0E0E13; font-size: 13px; font-weight: 700;
+    padding: 8px 16px; min-height: 18px;
+}
+QPushButton#NewProfileCreateBtn:hover {
+    background: #C9C4E8; border-color: #C9C4E8; color: #0E0E13;
+}
+QPushButton#NewProfileCreateBtn:pressed {
+    background: #8C86B4; border-color: #8C86B4; color: #0E0E13;
+}
+QPushButton#NewProfileCreateBtn:focus { border-color: #F4F4F7; }
+"""
+
+
+class NewProfileDialog(QDialog):
+    """Frameless creator card for a new studio profile.
+
+    It mirrors the profile picker it opens from: same rounded #0E0E13 card,
+    a drag-header with the app mark, and the app accent on the commit button.
+    """
+
+    AVATAR_SIZE = 72
+
+    def __init__(self, parent, profiles_root: str):
+        super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint)
+        self.profiles_root = profiles_root
+        self.chosen_avatar = ""
+
+        self.setWindowTitle("New Studio Profile")
+        self.setWindowIcon(get_nocturne_app_icon())
+        self.setModal(True)
+        # Frameless + translucent so the painted card's rounded corners show
+        # the app behind them instead of a native window frame.
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self.setObjectName("NewProfileDialog")
+        self.setFixedWidth(392)
+
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        self._card = QFrame()
+        self._card.setObjectName("NewProfileCard")
+        outer.addWidget(self._card)
+
+        root = QVBoxLayout(self._card)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+        root.addWidget(self._build_header())
+        root.addLayout(self._build_body())
+
+        self.setStyleSheet(_NEW_PROFILE_QSS)
+        self.adjustSize()
+
+    # ---- chrome -----------------------------------------------------
+    def _build_header(self):
+        header = _DialogDragHeader(self)
+        header.setObjectName("NewProfileHeader")
+        header.setFixedHeight(46)
+        head = QHBoxLayout(header)
+        # Left inset matches the body gutter so the mark sits on the same
+        # vertical line as the avatar and the name field.
+        head.setContentsMargins(24, 0, 10, 0)
+        head.setSpacing(9)
+
+        mark = QLabel()
+        mark.setPixmap(create_nocturne_icon_pixmap(20))
+        mark.setFixedSize(20, 20)
+        mark.setStyleSheet("background: transparent; border: none;")
+        head.addWidget(mark, 0, Qt.AlignVCenter)
+
+        title = QLabel("New Studio Profile")
+        title.setObjectName("NewProfileTitle")
+        head.addWidget(title, 0, Qt.AlignVCenter)
+        head.addStretch(1)
+
+        self._close_btn = QPushButton("×")
+        self._close_btn.setObjectName("NewProfileCloseBtn")
+        self._close_btn.setFixedSize(30, 30)
+        self._close_btn.setCursor(Qt.PointingHandCursor)
+        self._close_btn.setAutoDefault(False)
+        self._close_btn.setDefault(False)
+        self._close_btn.setToolTip("Close")
+        self._close_btn.setAccessibleName("Close new profile window")
+        self._close_btn.clicked.connect(self.reject)
+        head.addWidget(self._close_btn, 0, Qt.AlignVCenter)
+        return header
+
+    def _build_body(self):
+        body = QVBoxLayout()
+        # 24px gutters match the picker this card opens from; the top inset is
+        # small because the header already carries the breathing room. The
+        # footer owns the bottom inset so its buttons clear the rounded corner.
+        body.setContentsMargins(24, 0, 24, 0)
+        body.setSpacing(0)
+
+        self.preview_lbl = QLabel()
+        self.preview_lbl.setFixedSize(self.AVATAR_SIZE, self.AVATAR_SIZE)
+        self.preview_lbl.setCursor(Qt.PointingHandCursor)
+        self.preview_lbl.setToolTip("Click to choose a profile avatar")
+        self.preview_lbl.setAccessibleName("Profile avatar preview")
+        self.preview_lbl.setPixmap(
+            build_circular_avatar_pixmap(
+                "", "NX", size=self.AVATAR_SIZE, border_width=2
+            )
+        )
+        self.preview_lbl.mousePressEvent = lambda _event: self._pick_avatar()
+        body.addWidget(self.preview_lbl, 0, Qt.AlignHCenter)
+        body.addSpacing(12)
+
+        self.btn_pick = QPushButton("Choose Avatar (Optional)")
+        self.btn_pick.setObjectName("NewProfileAvatarBtn")
+        self.btn_pick.setCursor(Qt.PointingHandCursor)
+        self.btn_pick.setAutoDefault(False)
+        self.btn_pick.setAccessibleName("Choose avatar image")
+        self.btn_pick.clicked.connect(self._pick_avatar)
+        body.addWidget(self.btn_pick, 0, Qt.AlignHCenter)
+        body.addSpacing(20)
+
+        self.name_inp = QLineEdit()
+        self.name_inp.setObjectName("NewProfileName")
+        self.name_inp.setPlaceholderText("Enter artist or profile name...")
+        self.name_inp.setMaxLength(64)
+        self.name_inp.setAccessibleName("Profile name")
+        self.name_inp.textChanged.connect(self._on_name_changed)
+        self.name_inp.returnPressed.connect(self._try_create)
+        body.addWidget(self.name_inp)
+
+        # Reserved slot: the message appears without the card resizing, and
+        # wraps instead of clipping if a font or locale makes it long.
+        self.err_lbl = QLabel("")
+        self.err_lbl.setObjectName("NewProfileError")
+        self.err_lbl.setFixedHeight(32)
+        self.err_lbl.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
+        self.err_lbl.setWordWrap(True)
+        self.err_lbl.setTextInteractionFlags(Qt.NoTextInteraction)
+        body.addSpacing(6)
+        body.addWidget(self.err_lbl)
+        body.addSpacing(8)
+
+        # The pair lives in its own row widget so the layout can right-align
+        # it by its natural width instead of stretching it across the card.
+        footer_host = QWidget()
+        footer = QHBoxLayout(footer_host)
+        footer.setSpacing(8)
+        footer.setContentsMargins(0, 0, 0, 20)
+        self.btn_cancel = QPushButton("Cancel")
+        self.btn_cancel.setObjectName("NewProfileCancelBtn")
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.setAutoDefault(False)
+        self.btn_cancel.clicked.connect(self.reject)
+        self.btn_create = QPushButton("Create Profile")
+        self.btn_create.setObjectName("NewProfileCreateBtn")
+        self.btn_create.setCursor(Qt.PointingHandCursor)
+        self.btn_create.setAutoDefault(True)
+        self.btn_create.setDefault(True)
+        self.btn_create.clicked.connect(self._try_create)
+        for btn in (self.btn_cancel, self.btn_create):
+            # Natural width each, so the pair hugs the right edge of the card.
+            btn.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Fixed)
+        footer.addWidget(self.btn_cancel)
+        footer.addWidget(self.btn_create)
+        body.addWidget(footer_host, 0, Qt.AlignRight)
+        return body
+
+    # ---- behaviour ---------------------------------------------------
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._centre_on_parent()
+        self.name_inp.setFocus()
+
+    def _centre_on_parent(self):
+        host = self.parentWidget()
+        screen = (host.window().screen() if host is not None else None) or self.screen()
+        if host is not None:
+            anchor = host.window().frameGeometry()
+        elif screen is not None:
+            anchor = screen.availableGeometry()
+        else:
+            return
+        frame = self.frameGeometry()
+        frame.moveCenter(anchor.center())
+        if screen is not None:
+            # Never let the card cross the usable screen edge on small displays.
+            bounds = screen.availableGeometry().adjusted(8, 8, -8, -8)
+            frame.moveLeft(min(max(frame.left(), bounds.left()), bounds.right() - frame.width()))
+            frame.moveTop(min(max(frame.top(), bounds.top()), bounds.bottom() - frame.height()))
+        self.move(frame.topLeft())
+
+    def profile_dir_name(self) -> str:
+        """Folder-safe form of the typed name (same rule the picker uses)."""
+        return "".join(
+            c for c in self.name_inp.text().strip() if c.isalnum() or c in (" ", "_", "-")
+        ).strip().replace(" ", "_")
+
+    def _name_taken(self) -> bool:
+        typed = self.profile_dir_name()
+        return bool(typed) and profile_name_taken(self.profiles_root, typed)
+
+    def _on_name_changed(self, _text):
+        self.err_lbl.setText(
+            "That name is already in use. Pick another one."
+            if self._name_taken() else ""
+        )
+        self._refresh_preview()
+
+    def _refresh_preview(self):
+        size = self.AVATAR_SIZE
+        if self.chosen_avatar:
+            src = QPixmap(self.chosen_avatar)
+            if not src.isNull():
+                pm = QPixmap(size, size)
+                pm.fill(Qt.transparent)
+                pt = QPainter(pm)
+                pt.setRenderHint(QPainter.Antialiasing, True)
+                pt.setRenderHint(QPainter.SmoothPixmapTransform, True)
+                inner = QRectF(1, 1, size - 2, size - 2)
+                clip = QPainterPath()
+                clip.addEllipse(inner)
+                pt.setClipPath(clip)
+                sc = src.scaled(
+                    size, size, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation
+                )
+                pt.drawPixmap(
+                    0, 0, sc,
+                    max(0, (sc.width() - size) // 2),
+                    max(0, (sc.height() - size) // 2),
+                    size, size,
+                )
+                pt.setClipping(False)
+                pen = QPen(QColor("#C9C4E8"))
+                pen.setWidth(2)
+                pt.setPen(pen)
+                pt.drawEllipse(inner)
+                pt.end()
+                self.preview_lbl.setPixmap(pm)
+                return
+        name = self.name_inp.text().strip() or "NX"
+        self.preview_lbl.setPixmap(
+            build_circular_avatar_pixmap("", name, size=size, border_width=2)
+        )
+
+    def _pick_avatar(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Select Profile Avatar", "", "Images (*.png *.jpg *.jpeg *.webp *.bmp)"
+        )
+        if not path:
+            return
+        self.chosen_avatar = path
+        leaf = os.path.basename(path)
+        self.btn_pick.setText(leaf if len(leaf) <= 24 else f"{leaf[:21]}...")
+        self.btn_pick.setToolTip(path)
+        self._refresh_preview()
+
+    def _try_create(self):
+        typed = self.name_inp.text().strip()
+        if not typed:
+            self.err_lbl.setText("Enter a profile name to continue.")
+            self.name_inp.setFocus()
+            return
+        if not self.profile_dir_name():
+            self.err_lbl.setText("Use letters, numbers, spaces, - or _ in the name.")
+            self.name_inp.setFocus()
+            return
+        if self._name_taken():
+            # Stay in the card: the inline message is already visible, so a
+            # second stacked warning dialog would only add a click.
+            self._on_name_changed("")
+            self.err_lbl.setText("That name is taken. Pick another one.")
+            self.name_inp.setFocus()
+            self.name_inp.selectAll()
+            return
+        self.accept()
+
+
+# =====================================================================
+# =====================================================================
 # CHROME-STYLE PROFILE LAUNCHER DIALOG (WITH NOCTURNE ICON)
 # =====================================================================
 class ProfileLauncherDialog(QDialog):
@@ -6831,128 +7152,22 @@ class ProfileLauncherDialog(QDialog):
         if count_profiles(self.profiles_root) >= MAX_PROFILES:
             warn_profile_limit(self)
             return
-        dlg = QDialog(self)
-        dlg.setWindowTitle("New Studio Profile")
-        dlg.setWindowIcon(get_nocturne_app_icon())
-        dlg.setFixedSize(360, 290)
-
-        lay = QVBoxLayout(dlg)
-        lay.setContentsMargins(20, 18, 20, 18)
-        lay.setSpacing(12)
-
-        chosen_img = {"path": ""}
-
-        preview_lbl = QLabel()
-        preview_lbl.setFixedSize(68, 68)
-        preview_lbl.setCursor(Qt.PointingHandCursor)
-        preview_lbl.setToolTip("Click to choose profile avatar")
-        preview_lbl.setPixmap(build_circular_avatar_pixmap("", "NX", size=68, border_width=2))
-        lay.addWidget(preview_lbl, alignment=Qt.AlignCenter)
-
-        btn_pick = QPushButton("Choose Avatar (Optional)")
-        btn_pick.setStyleSheet("padding: 4px 12px; font-size: 11px;")
-        lay.addWidget(btn_pick, alignment=Qt.AlignCenter)
-
-        name_inp = QLineEdit()
-        name_inp.setPlaceholderText("Enter artist or profile name...")
-        lay.addWidget(name_inp)
-
-        name_err_lbl = QLabel()
-        name_err_lbl.setWordWrap(True)
-        name_err_lbl.setAlignment(Qt.AlignCenter)
-        name_err_lbl.setMinimumHeight(32)
-        name_err_lbl.setStyleSheet("background: transparent; color: #F0A1AC; font-size: 11px; font-weight: 600;")
-        lay.addWidget(name_err_lbl)
-
-        def _name_is_duplicate() -> bool:
-            typed = "".join(
-                c for c in name_inp.text().strip() if c.isalnum() or c in (" ", "_", "-")
-            ).strip().replace(" ", "_")
-            return bool(typed) and profile_name_taken(self.profiles_root, typed)
-
-        def _show_name_error():
-            name_err_lbl.setText(
-                "Error: this profile name already exists. Use a different name."
-                if _name_is_duplicate() else ""
-            )
-
-        name_inp.textChanged.connect(lambda _text: _show_name_error())
-
-        def _update_new_preview():
-            nm = name_inp.text().strip() or "NX"
-            if chosen_img["path"]:
-                src = QPixmap(chosen_img["path"])
-                if not src.isNull():
-                    pm = QPixmap(68, 68)
-                    pm.fill(Qt.transparent)
-                    pt = QPainter(pm)
-                    pt.setRenderHint(QPainter.Antialiasing, True)
-                    pt.setRenderHint(QPainter.SmoothPixmapTransform, True)
-                    cp = QPainterPath()
-                    cp.addEllipse(QRectF(1, 1, 66, 66))
-                    pt.setClipPath(cp)
-                    sc = src.scaled(68, 68, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
-                    pt.drawPixmap(0, 0, sc, max(0, (sc.width() - 68) // 2), max(0, (sc.height() - 68) // 2), 68, 68)
-                    pt.setClipping(False)
-                    pen = QPen(QColor("#C9C4E8"))
-                    pen.setWidth(2)
-                    pt.setPen(pen)
-                    pt.drawEllipse(QRectF(1, 1, 66, 66))
-                    pt.end()
-                    preview_lbl.setPixmap(pm)
-                    return
-            preview_lbl.setPixmap(build_circular_avatar_pixmap("", nm, size=68, border_width=2))
-
-        def _pick_img():
-            p, _ = QFileDialog.getOpenFileName(
-                dlg, "Select Profile Avatar", "", "Images (*.png *.jpg *.jpeg *.webp *.bmp)"
-            )
-            if p:
-                chosen_img["path"] = p
-                btn_pick.setText(f"{os.path.basename(p)[:22]}")
-                _update_new_preview()
-
-        name_inp.textChanged.connect(_update_new_preview)
-        btn_pick.clicked.connect(_pick_img)
-        preview_lbl.mousePressEvent = lambda _e: _pick_img()
-
-        btn_row = QHBoxLayout()
-        btn_cancel = QPushButton("Cancel")
-        btn_cancel.clicked.connect(dlg.reject)
-        btn_create = QPushButton("Create Profile")
-        btn_create.setObjectName("PrimaryBtn")
-
-        def _try_create():
-            # keep the dialog open and show the error if the name is already used
-            if _name_is_duplicate():
-                _show_name_error()
-                warn_duplicate_profile(dlg, name_inp.text().strip())
-                name_inp.setFocus()
-                name_inp.selectAll()
-                return
-            dlg.accept()
-
-        btn_create.clicked.connect(_try_create)
-        btn_row.addStretch()
-        btn_row.addWidget(btn_cancel)
-        btn_row.addWidget(btn_create)
-        lay.addLayout(btn_row)
-
-        name_inp.setFocus()
-        if dlg.exec() == QDialog.Accepted and name_inp.text().strip():
-            safe = "".join(
-                c for c in name_inp.text().strip() if c.isalnum() or c in (" ", "_", "-")
-            ).strip().replace(" ", "_")
-            if not safe:
-                return
-            if profile_name_taken(self.profiles_root, safe):
-                warn_duplicate_profile(self, safe)
-                return
-            p_dir = os.path.join(self.profiles_root, safe)
-            os.makedirs(os.path.join(p_dir, "tracks_vault"), exist_ok=True)
-            if chosen_img["path"]:
-                save_profile_avatar_image(p_dir, chosen_img["path"])
-            self.refresh_cards()
+        dlg = NewProfileDialog(self, self.profiles_root)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        safe = dlg.profile_dir_name()
+        if not safe:
+            return
+        # Re-checked after the modal closes: another window may have taken the
+        # name while this card was open.
+        if profile_name_taken(self.profiles_root, safe):
+            warn_duplicate_profile(self, safe)
+            return
+        p_dir = os.path.join(self.profiles_root, safe)
+        os.makedirs(os.path.join(p_dir, "tracks_vault"), exist_ok=True)
+        if dlg.chosen_avatar:
+            save_profile_avatar_image(p_dir, dlg.chosen_avatar)
+        self.refresh_cards()
 
     def restore_profile_from_zip(self):
         if restore_profile_backup(self, self.profiles_root):
@@ -8064,6 +8279,7 @@ class LyricEditor(QTextEdit):
         self._cached_static_selections = []
         self._cached_search_selections = []
         self._pill_ranges = []
+        self._absorb_scheduled = False
         self.setMouseTracking(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self._init_structure_popup()
@@ -8095,6 +8311,9 @@ class LyricEditor(QTextEdit):
         self.cursorPositionChanged.connect(self.on_cursor_moved)
         self.textChanged.connect(self._refresh_line_timestamps)
         self.textChanged.connect(self.schedule_analysis)
+        # Pasted/imported timecoded lyrics keep their LRC prefixes in the text;
+        # fold them into line_timestamps right away (see absorb_inline_timestamps).
+        self.textChanged.connect(self._schedule_inline_timestamp_absorb)
 
         self.analysis_timer = QTimer(self)
         self.analysis_timer.setSingleShot(True)
@@ -8276,6 +8495,95 @@ class LyricEditor(QTextEdit):
         self.update_gutter_width(0)
         self.gutter.update()
 
+    # LRC prefix on a lyric line: "[00:12.10] " or "[00:12.10][00:15.00] ".
+    _INLINE_TIMESTAMP_RE = re.compile(
+        r"^[ \t]*(?:\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\][ \t]*)+",
+        re.MULTILINE,
+    )
+    _INLINE_TIMESTAMP_TOKEN_RE = re.compile(r"\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]")
+
+    @classmethod
+    def _inline_prefix_time_ms(cls, prefix: str) -> int | None:
+        """Time in ms of the last LRC stamp in a line prefix, or None."""
+        tokens = cls._INLINE_TIMESTAMP_TOKEN_RE.findall(prefix)
+        if not tokens:
+            return None
+        mins, secs, fraction = tokens[-1]
+        if int(secs) >= 60:
+            return None
+        if len(fraction) == 1:
+            fraction_ms = int(fraction) * 100
+        elif len(fraction) == 2:
+            fraction_ms = int(fraction) * 10
+        else:
+            fraction_ms = int(fraction[:3]) if fraction else 0
+        return int(round(((int(mins) * 60 + int(secs)) * 1000 + fraction_ms) / 10.0)) * 10
+
+    def absorb_inline_timestamps(self) -> bool:
+        """Move "[mm:ss.xx]" prefixes into line_timestamps and out of the text.
+
+        The editor hides those prefixes behind a 1pt extra selection, but Qt
+        only applies an extra selection's font to painting, never to layout:
+        the prefix keeps its full advance, so every lyric line stays indented
+        by an invisible, digit-width-dependent amount. The same document also
+        paints correctly until a relayout (page switch, resize) rebuilds the
+        layout, which is why the misalignment appeared and vanished again.
+        Dropping the prefixes leaves the line geometry exact and keeps the
+        timecodes where the rest of the app reads them.
+        """
+        doc = self.document()
+        edits = []
+        found = {}
+        block = doc.firstBlock()
+        while block.isValid():
+            match = self._INLINE_TIMESTAMP_RE.match(block.text())
+            if match and match.end() > 0:
+                time_ms = self._inline_prefix_time_ms(match.group(0))
+                if time_ms is not None:
+                    edits.append((block.position(), match.end()))
+                    found[block.blockNumber()] = time_ms
+            block = block.next()
+        if not edits:
+            return False
+
+        # Take the map before editing: the textChanged handlers shift (and can
+        # prune) timestamps while the prefix text is still being removed.
+        timestamps = dict(self.line_timestamps)
+        cursor = QTextCursor(doc)
+        # Join the edit that brought the prefixes in (paste, import, typing) so
+        # one undo removes the whole step instead of only re-stripping it.
+        cursor.joinPreviousEditBlock()
+        for position, length in reversed(edits):
+            trim = QTextCursor(doc)
+            trim.setPosition(position)
+            trim.setPosition(position + length, QTextCursor.KeepAnchor)
+            trim.removeSelectedText()
+        cursor.endEditBlock()
+
+        timestamps.update(found)
+        self.line_timestamps = timestamps
+        self._timestamp_lines_snapshot = self.toPlainText().split("\n")
+        self._refresh_line_timestamps()
+        # The text changes above already emitted textChanged, but the timestamp
+        # map only becomes final now, so tell the window once more.
+        self.textChanged.emit()
+        return True
+
+    def _schedule_inline_timestamp_absorb(self):
+        # Cheap filter first: most keystrokes are plain lyric text.
+        if self._absorb_scheduled or (self.textCursor().block().text().find("[") < 0
+                                      and self.toPlainText().find("[") < 0):
+            return
+        text = self.toPlainText()
+        if not self._INLINE_TIMESTAMP_RE.search(text):
+            return
+        self._absorb_scheduled = True
+        QTimer.singleShot(0, self._run_inline_timestamp_absorb)
+
+    def _run_inline_timestamp_absorb(self):
+        self._absorb_scheduled = False
+        self.absorb_inline_timestamps()
+
     def apply_line_rhythm(self):
         """Give every lyric line a compact 15px/1.45 editorial baseline."""
         keep_pos = self.textCursor().position()
@@ -8392,7 +8700,16 @@ class LyricEditor(QTextEdit):
             self.gutter.setVisible(bool(self.cfg.get("show_gutter", True) or self.line_timestamps))
             cr = self.contentsRect()
             self.gutter.setGeometry(QRect(cr.left() + side, cr.top(), self.gutter_width(), cr.height()))
-
+        # The layout keeps the width it had before the margins moved, which
+        # leaves a horizontal scroll range behind a scrollbar that is hidden.
+        # A cursor-into-view scroll then shifts (and clips) every lyric line
+        # until some later relayout resets it.
+        if self.lineWrapMode() == QTextEdit.WidgetWidth:
+            width = self.viewport().width()
+            if width > 0 and abs(self.document().textWidth() - width) > 0.5:
+                self.document().setTextWidth(width)
+            if self.horizontalScrollBar().value() != 0:
+                self.horizontalScrollBar().setValue(0)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -8401,6 +8718,7 @@ class LyricEditor(QTextEdit):
         side = getattr(self, "_gutter_side", 0)
         self.gutter.setGeometry(QRect(cr.left() + side, cr.top(), self.gutter_width(), cr.height()))
         self._layout_empty_hint()
+
 
     def set_empty_hint(self, text: str):
         """Centred dormant prompt; the caret stays usable behind it."""
@@ -8703,7 +9021,7 @@ class LyricEditor(QTextEdit):
 
         syllable_mode = self.cfg.get("rhyme_granularity", "syllable") == "syllable"
         palette_formats = []
-        for bg_hex, fg_hex in RHYME_PALETTE:
+        for bg_hex, _fg_hex in RHYME_PALETTE:
             pfmt = QTextCharFormat()
             pfmt.setBackground(self._soft_highlight(bg_hex))
             pfmt.setForeground(QColor("#F7F8FA"))
@@ -8743,7 +9061,7 @@ class LyricEditor(QTextEdit):
 
         self._cached_static_selections = selections
 
-    def _pill_rect(self, span_s: int, span_e: int):
+    def _pill_rect(self, span_s: int, span_e: int, cursor=None, cull_top=None, cull_bottom=None):
         """Return the viewport pill for one coloured word, or None while it is hidden."""
         doc = self.document()
         block = doc.findBlock(span_s)
@@ -8751,12 +9069,17 @@ class LyricEditor(QTextEdit):
             return None
         if doc.findBlock(span_e - 1).blockNumber() != block.blockNumber():
             return None
-        start = QTextCursor(doc)
+        start = cursor if cursor is not None else QTextCursor(doc)
         start.setPosition(span_s)
         r1 = self.cursorRect(start)
-        end = QTextCursor(doc)
-        end.setPosition(span_e)
-        r2 = self.cursorRect(end)
+        # Cull off-screen pills before the second (more expensive) lookup so a
+        # repaint only pays for the words the paint event can actually show.
+        if cull_top is not None and (
+            r1.top() > cull_bottom or r1.top() + r1.height() < cull_top
+        ):
+            return None
+        start.setPosition(span_e)
+        r2 = self.cursorRect(start)
         if abs(r2.top() - r1.top()) <= 1:
             x2 = r2.left()
         else:
@@ -8774,23 +9097,44 @@ class LyricEditor(QTextEdit):
             self._paint_highlight_pills(event)
         return result
 
+    _PILL_RADIUS = 4.0
+
     def _paint_highlight_pills(self, event):
-        if not getattr(self, "_pill_ranges", None):
+        """Round off the rhyme pills painted by the selections.
+
+        Qt paints an ExtraSelection as a hard rectangle, so the corners have to
+        be repainted with the page colour. That used to cost one
+        QPainterPath.subtracted() per pill (25 us each, ~25 ms per frame on a
+        100-line song) and repainted off-screen pills as well. Building one
+        even-odd path for every visible pill is the same geometry without any
+        boolean path work, so a rail transition can repaint at full speed.
+        """
+        ranges = getattr(self, "_pill_ranges", None)
+        if not ranges:
+            return
+        area = event.rect()
+        cursor = QTextCursor(self.document())
+        path = QPainterPath()
+        path.setFillRule(Qt.OddEvenFill)
+        found = False
+        radius = self._PILL_RADIUS
+        for span_s, span_e, _bg_hex in ranges:
+            rect = self._pill_rect(
+                span_s, span_e, cursor, area.top() - 6, area.bottom() + 6
+            )
+            if rect is None:
+                continue
+            # Outer square + inner rounded rect: with an even-odd fill the
+            # result is exactly square.subtracted(pill), i.e. the four corners.
+            path.addRect(rect)
+            path.addRoundedRect(rect, radius, radius)
+            found = True
+        if not found:
             return
         painter = QPainter(self.viewport())
         painter.setRenderHint(QPainter.Antialiasing, True)
-        painter.setClipRect(event.rect())
-        page = QColor("#0E0E13")
-        for span_s, span_e, bg_hex in self._pill_ranges:
-            rect = self._pill_rect(span_s, span_e)
-            if rect is None:
-                continue
-            radius = 4.0
-            square = QPainterPath()
-            square.addRect(rect)
-            pill = QPainterPath()
-            pill.addRoundedRect(rect, radius, radius)
-            painter.fillPath(square.subtracted(pill), page)
+        painter.setClipRect(area)
+        painter.fillPath(path, QColor("#0E0E13"))
         painter.end()
 
     def apply_visual_highlights(self):
@@ -10222,7 +10566,60 @@ class BeatSeekBar(QWidget):
             )
 
 
+class TimecodeLineRow(QWidget):
+    """One lyric row inside the timecode list.
+
+    Rows used to paint their highlight through `setStyleSheet`, which re-runs
+    Qt's whole stylesheet resolution for the row and its children (~0.7 ms per
+    call, measured). With 60 rows a single restyle pass cost ~45 ms, so it now
+    paints the rounded highlight itself and a change costs one repaint.
+    """
+
+    _BACKGROUNDS = {
+        "active": QColor("#34363D"),
+        "selected": QColor("#1A1B22"),
+    }
+    _RADIUS = 7.0
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._state = "idle"
+
+    def state(self) -> str:
+        return self._state
+
+    def set_state(self, state: str) -> bool:
+        """Switch the highlight; returns True only when a repaint is needed."""
+        if state == self._state:
+            return False
+        self._state = state
+        self.update()
+        return True
+
+    def paintEvent(self, event):
+        color = self._BACKGROUNDS.get(self._state)
+        if color is not None:
+            painter = QPainter(self)
+            painter.setRenderHint(QPainter.Antialiasing, True)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(color)
+            painter.drawRoundedRect(
+                QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
+                self._RADIUS,
+                self._RADIUS,
+            )
+        super().paintEvent(event)
+
+
 class TimecodeEditorDialog(QDialog):
+    _TIMESTAMP_PREFIX_RE = re.compile(r"^\s*\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]\s*")
+    _SECTION_HEADER_RE = re.compile(r"^\[[^\]]+\]$")
+    HANDLED_KEYS = frozenset(
+        (Qt.Key_Space, Qt.Key_Up, Qt.Key_Backspace, Qt.Key_Left, Qt.Key_Right)
+    )
+    _KEY_PRESS = QEvent.Type.KeyPress.value
+    _KEY_RELEASE = QEvent.Type.KeyRelease.value
+
     def __init__(self, main_window: "NocturneMainWindow"):
         super().__init__(main_window)
         self.main_window = main_window
@@ -10231,9 +10628,16 @@ class TimecodeEditorDialog(QDialog):
         self.resize(660, 700)
         self.setMinimumSize(540, 560)
         self._line_indices = []
+        # Parallel lists indexed by row (row widget and its time label) keep the
+        # per-keystroke and per-tick paths free of lookups.
         self._line_rows = []
+        self._row_time_labels = []
+        self._line_text = []
+        self._timed_entries = []
         self._sync_cursor = 0
         self._active_playback_line = None
+        self._playhead_text = None
+        self._play_button_text = None
 
         self.setStyleSheet("""
             QDialog { background: #0E0E13; color: #E4E5E7; }
@@ -10324,6 +10728,10 @@ class TimecodeEditorDialog(QDialog):
         self.lines.setSelectionMode(QAbstractItemView.SingleSelection)
         self.lines.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.lines.setFocusPolicy(Qt.StrongFocus)
+        # Rows are uniform and painted by TimecodeLineRow, so the default
+        # size-adjusting delegate has nothing to recompute.
+        self.lines.setUniformItemSizes(True)
+        self.lines.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.lines.currentRowChanged.connect(self._selection_changed)
         self.lines.itemClicked.connect(self._seek_to_line)
         layout.addWidget(self.lines, 1)
@@ -10353,10 +10761,14 @@ class TimecodeEditorDialog(QDialog):
 
         self._clock_timer = QTimer(self)
         self._clock_timer.setInterval(50)
+        self._clock_timer.setTimerType(Qt.CoarseTimer)
         self._clock_timer.timeout.connect(self._update_playhead)
         self._populate_lines()
         self._update_playhead()
-        self._clock_timer.start()
+        # Nothing moves while the transport is paused; ticking only to redraw
+        # the same frame just keeps the event loop busy.
+        if self.main_window.is_playing:
+            self._clock_timer.start()
         self._application = QApplication.instance()
         if self._application is not None:
             self._application.installEventFilter(self)
@@ -10364,24 +10776,28 @@ class TimecodeEditorDialog(QDialog):
         QTimer.singleShot(0, self.lines.setFocus)
 
     def eventFilter(self, watched, event):
+        # This filter is installed on the QApplication, so it sees every event
+        # in the process (paint, mouse, timers...). Bail out on non-key events
+        # before the widget-tree probes; they used to run tens of thousands of
+        # times a second and cost ~15 us each.
+        try:
+            event_type = int(event.type().value)
+        except AttributeError:
+            event_type = int(event.type())
+        if event_type != self._KEY_PRESS and event_type != self._KEY_RELEASE:
+            if self._space_held and not self.isActiveWindow():
+                self._space_key_released()
+            return super().eventFilter(watched, event)
         if self._space_held and not self.isActiveWindow():
             self._space_key_released()
-        handled_keys = (
-            Qt.Key_Space,
-            Qt.Key_Up,
-            Qt.Key_Backspace,
-            Qt.Key_Left,
-            Qt.Key_Right,
-        )
         if (
             self.isVisible()
             and self.isActiveWindow()
             and isinstance(watched, QWidget)
             and (watched is self or self.isAncestorOf(watched))
-            and event.type() in (QEvent.KeyPress, QEvent.KeyRelease)
-            and event.key() in handled_keys
+            and event.key() in self.HANDLED_KEYS
         ):
-            if event.type() == QEvent.KeyPress:
+            if event_type == self._KEY_PRESS:
                 if not event.isAutoRepeat():
                     if event.key() == Qt.Key_Space:
                         self._space_key_pressed()
@@ -10408,6 +10824,7 @@ class TimecodeEditorDialog(QDialog):
 
     def _stop_space_stamping(self, *_):
         self._space_key_released()
+        self._clock_timer.stop()
         if getattr(self, "_application", None) is not None:
             self._application.removeEventFilter(self)
 
@@ -10422,25 +10839,62 @@ class TimecodeEditorDialog(QDialog):
             if 0 <= current_row < len(self._line_indices):
                 preferred_line_index = self._line_indices[current_row]
 
-        self.lines.clear()
-        self._line_indices = []
-        self._line_rows = []
-        editor = self.main_window.lyric_editor
-        timestamp_re = re.compile(r"^\s*\[\d{1,2}:\d{2}(?:[.:]\d{1,3})?\]\s*")
-        doc = editor.document()
-        block = doc.firstBlock()
+        entries = self._collect_lyric_lines()
+        if entries != self._line_text:
+            self._rebuild_rows(entries)
+        else:
+            # Same lyric lines (the usual case while syncing): only the
+            # timecode column changed, so update those labels in place instead
+            # of tearing down and rebuilding every row widget.
+            self._refresh_time_labels()
+        self._timed_entries = []
+
+        if not self._line_indices:
+            self.status_label.setText("Add lyric lines to use the timecode editor.")
+            self.stamp_button.setEnabled(False)
+            return
+
+        self.stamp_button.setEnabled(True)
+        if preferred_line_index is None:
+            row = min(self._sync_cursor, len(self._line_indices) - 1)
+        else:
+            try:
+                row = self._line_indices.index(preferred_line_index)
+            except ValueError:
+                row = min(max(0, self.lines.currentRow()), len(self._line_indices) - 1)
+        self.lines.setCurrentRow(row)
+        self._selection_changed(row)
+
+    def _collect_lyric_lines(self) -> list[tuple[int, str]]:
+        """(block number, lyric text) for each line the editor can stamp."""
+        entries = []
+        block = self.main_window.lyric_editor.document().firstBlock()
         while block.isValid():
-            line_index = block.blockNumber()
-            lyric = timestamp_re.sub("", block.text()).strip()
-            is_header = bool(re.match(r"^\[[^\]]+\]$", lyric))
-            if lyric and not is_header:
-                time_ms = self.main_window.line_timestamps.get(line_index)
+            lyric = self._TIMESTAMP_PREFIX_RE.sub("", block.text()).strip()
+            if lyric and not self._SECTION_HEADER_RE.match(lyric):
+                entries.append((block.blockNumber(), lyric))
+            block = block.next()
+        return entries
+
+    def _rebuild_rows(self, entries: list[tuple[int, str]]):
+        """Build one row widget per lyric line (the expensive path)."""
+        timestamps = self.main_window.line_timestamps
+        # clear() and the first addItem() both emit currentRowChanged, which
+        # used to restyle the whole outgoing list twice per rebuild.
+        self.lines.blockSignals(True)
+        try:
+            self.lines.clear()
+            self._line_indices = []
+            self._line_rows = []
+            self._row_time_labels = []
+            for line_index, lyric in entries:
+                time_ms = timestamps.get(line_index)
                 item = QListWidgetItem()
                 item.setData(Qt.UserRole, line_index)
                 item.setSizeHint(QSize(0, 46))
                 self.lines.addItem(item)
 
-                row = QWidget()
+                row = TimecodeLineRow()
                 row.setObjectName("TimecodeLineRow")
                 row.setAccessibleName(f"Line {line_index + 1}: {lyric}")
                 row.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -10465,47 +10919,51 @@ class TimecodeEditorDialog(QDialog):
                 self.lines.setItemWidget(item, row)
                 self._line_indices.append(line_index)
                 self._line_rows.append(row)
-            block = block.next()
+                self._row_time_labels.append(time_label)
+        finally:
+            self.lines.blockSignals(False)
+        self._line_text = list(entries)
 
-        if not self._line_indices:
-            self.status_label.setText("Add lyric lines to use the timecode editor.")
-            self.stamp_button.setEnabled(False)
-            return
+    def _refresh_time_labels(self):
+        timestamps = self.main_window.line_timestamps
+        for index, line_index in enumerate(self._line_indices):
+            text = self._time_text(timestamps.get(line_index))
+            label = self._row_time_labels[index]
+            if label.text() != text:
+                label.setText(text)
 
-        self.stamp_button.setEnabled(True)
-        if preferred_line_index is None:
-            row = min(self._sync_cursor, len(self._line_indices) - 1)
-        else:
-            try:
-                row = self._line_indices.index(preferred_line_index)
-            except ValueError:
-                row = min(max(0, self.lines.currentRow()), len(self._line_indices) - 1)
-        self.lines.setCurrentRow(row)
-        self._refresh_row_styles()
-        self._selection_changed(row)
-
-    def _refresh_row_styles(self):
+    def _refresh_row_states(self):
         selected = self.lines.currentRow()
+        active = self._active_playback_line
         for index, row in enumerate(self._line_rows):
-            line_index = self._line_indices[index]
-            if line_index == self._active_playback_line:
-                background = "#34363D"
+            if index >= len(self._line_indices):
+                break
+            if self._line_indices[index] == active:
+                state = "active"
             elif index == selected:
-                background = "#1A1B22"
+                state = "selected"
             else:
-                background = "transparent"
-            row.setStyleSheet(
-                f"QWidget#TimecodeLineRow {{ background: {background}; "
-                "border: none; border-radius: 7px; }"
-            )
+                state = "idle"
+            row.set_state(state)
+
+    def _timed_line_entries(self) -> list[tuple[int, int]]:
+        if not self._timed_entries:
+            entries = []
+            timestamps = self.main_window.line_timestamps
+            for line_index in self._line_indices:
+                time_ms = timestamps.get(line_index)
+                if time_ms is not None:
+                    entries.append((int(time_ms), line_index))
+            entries.sort()
+            self._timed_entries = entries
+        return self._timed_entries
 
     def _active_line_at(self, position_ms: int):
-        timed_lines = []
-        for line_index in self._line_indices:
-            time_ms = self.main_window.line_timestamps.get(line_index)
-            if time_ms is not None and int(time_ms) <= position_ms:
-                timed_lines.append((int(time_ms), line_index))
-        return max(timed_lines)[1] if timed_lines else None
+        entries = self._timed_line_entries()
+        if not entries:
+            return None
+        index = bisect.bisect_right(entries, (int(position_ms), float("inf"))) - 1
+        return entries[index][1] if index >= 0 else None
 
     def _scroll_to_line_index(self, line_index: int):
         try:
@@ -10531,9 +10989,9 @@ class TimecodeEditorDialog(QDialog):
             )
             return
         self.main_window.jump_to_beat_timestamp_ms(int(time_ms), auto_play=False)
-        self.position_label.setText(self._time_text(int(time_ms)))
+        self._set_playhead_text(self._time_text(int(time_ms)))
         self._active_playback_line = self._active_line_at(int(time_ms))
-        self._refresh_row_styles()
+        self._refresh_row_states()
         self._scroll_to_line_index(line_index)
         self.status_label.setText(
             f"Playhead moved to {self._time_text(int(time_ms))}. Press SPACE to retime."
@@ -10553,7 +11011,7 @@ class TimecodeEditorDialog(QDialog):
         self.status_label.setText(f"Timecode removed from line {row + 1}.")
 
     def _selection_changed(self, row: int):
-        self._refresh_row_styles()
+        self._refresh_row_states()
         if 0 <= row < len(self._line_indices):
             line_number = row + 1
             self.status_label.setText(
@@ -10561,14 +11019,36 @@ class TimecodeEditorDialog(QDialog):
                 "SPACE stamps and advances once"
             )
 
+    def _set_playhead_text(self, text: str):
+        if text != self._playhead_text:
+            self._playhead_text = text
+            self.position_label.setText(text)
+
+    def _sync_clock_rate(self):
+        """Only tick the clock while the transport actually moves."""
+        playing = bool(self.main_window.is_playing)
+        interval = 50 if playing else 250
+        if self._clock_timer.interval() != interval:
+            self._clock_timer.setInterval(interval)
+        if playing and not self._clock_timer.isActive():
+            self._clock_timer.start()
+        elif not playing and self._clock_timer.isActive():
+            self._clock_timer.stop()
+
     def _update_playhead(self):
+        self._sync_clock_rate()
         position = self.main_window._get_live_playback_ms()
-        self.position_label.setText(self._time_text(position))
-        self.play_button.setText("Pause" if self.main_window.is_playing else "Play")
+        self._set_playhead_text(self._time_text(position))
+        button_text = "Pause" if self.main_window.is_playing else "Play"
+        # QAbstractButton.setText() has no "same text" guard: it invalidates the
+        # button's size hint and posts a repaint on every call.
+        if button_text != self._play_button_text:
+            self._play_button_text = button_text
+            self.play_button.setText(button_text)
         active_line = self._active_line_at(int(position))
         if active_line != self._active_playback_line:
             self._active_playback_line = active_line
-            self._refresh_row_styles()
+            self._refresh_row_states()
             if active_line is not None:
                 self._scroll_to_line_index(active_line)
 
@@ -10594,6 +11074,8 @@ class TimecodeEditorDialog(QDialog):
             return
 
         self._sync_cursor += 1
+        # The new timestamp must take part in the active-line lookup.
+        self._timed_entries = []
         self._active_playback_line = self._active_line_at(int(stamp_ms))
         next_row = min(self._sync_cursor, len(self._line_indices) - 1)
         next_line = self._line_indices[next_row]
@@ -10856,7 +11338,7 @@ class FullScreenLyricPreviewDialog(QDialog):
 
         # --- CENTERED SPOTIFY-STYLE LYRIC STAGE ---
         from PySide6.QtWidgets import QTextBrowser
-        from PySide6.QtGui import QPalette, QPainter
+        from PySide6.QtGui import QPalette
 
         stage_row = QHBoxLayout()
         stage_row.addStretch(1)
@@ -10866,7 +11348,10 @@ class FullScreenLyricPreviewDialog(QDialog):
         self.viewer.setFrameShape(QFrame.NoFrame)
         self.viewer.setOpenLinks(False)
         self.viewer.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.viewer.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        # Full-screen stage: the scrollbar would cut a lit strip through the
+        # lyric field, so it stays hidden here. Wheel, drag-select, sync jump
+        # and auto-scroll all still move the (invisible) scroll range.
+        self.viewer.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.viewer.setMaximumWidth(920)
         self.viewer.anchorClicked.connect(self._on_line_anchor_clicked)
         self._viewer_viewport = self.viewer.viewport()
@@ -10980,7 +11465,6 @@ class FullScreenLyricPreviewDialog(QDialog):
             user32 = ctypes.windll.user32
             GWL_EXSTYLE = -20
             WS_EX_TOPMOST = 0x00000008
-            WS_EX_TOOLWINDOW = 0x00000080
 
             scr = self.screen() or self.main_win.screen()
             if scr is None:
@@ -11026,7 +11510,6 @@ class FullScreenLyricPreviewDialog(QDialog):
         base_margin = 12
         custom_dock_h = self._detect_custom_bottom_dock_height()
         bottom_offset = base_margin + custom_dock_h
-        dock_h = self._floating_dock.height() if hasattr(self, "_floating_dock") else 0
 
         if hasattr(self, "_floating_dock"):
             self._floating_dock.adjustSize()
@@ -11478,7 +11961,7 @@ class FullScreenLyricPreviewDialog(QDialog):
         super().closeEvent(event)
 
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 GITHUB_REPO = "muhdrasydan99/nocturne"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
@@ -12102,7 +12585,7 @@ def build_rhyme_chains(text: str, tokens: list[dict], slant_pairs: list[dict], *
         if is_multi and not multi:
             continue
         if not internal:
-            members = [m for m in members if m["is_end"]]
+            members = [m for m in members if m["is_end"]]  # noqa: PLW2901 - filtered view of the same group
         unique: dict = {}
         for member in members:
             unique.setdefault(member["word"].lower(), member)
@@ -12479,8 +12962,9 @@ class RhymeFamilyRow(QFrame):
             )
             chip.activity_changed.connect(self._sync_active)
             chip.focused.connect(self._on_chip_focused)
+            chip_line = int(word.get("line") or 0)
             chip.clicked.connect(
-                lambda _=False, n=int(word.get("line") or 0): self.line_requested.emit(n)
+                lambda _=False, n=chip_line: self.line_requested.emit(n)
             )
             self._chips.append(chip)
             flow.addWidget(chip)
@@ -15803,7 +16287,7 @@ class NocturneMainWindow(QMainWindow):
         self.cleanup_shortcut = QShortcut(QKeySequence("Ctrl+Shift+L"), self)
         self.cleanup_shortcut.activated.connect(self.open_lyric_cleanup_dialog)
 
-        for idx, (bg_hex, fg_hex) in enumerate(RHYME_PALETTE):
+        for idx, (bg_hex, _fg_hex) in enumerate(RHYME_PALETTE):
             _c = QColor(bg_hex)
             vivid_color = QColor.fromHsl(
                 max(0, _c.hslHue()), min(255, _c.hslSaturation() + 30), min(185, _c.lightness() + 60)
@@ -16586,6 +17070,7 @@ class NocturneMainWindow(QMainWindow):
         except Exception:
             return True
 
+
     def _stop_sidebar_motion(self, side: str):
         """Cancel a running open/close or settle animation for one rail."""
         anim = getattr(self, f"_{side}_sidebar_anim", None)
@@ -17050,6 +17535,7 @@ class NocturneMainWindow(QMainWindow):
         target_progress = 1.0 if visible else 0.0
         self._apply_left_sidebar_morph(start_progress)
         span = float(self._LEFT_SIDEBAR_WIDTH - self._LEFT_SIDEBAR_COMPACT_WIDTH)
+        applied = [start]
         anim = QVariantAnimation(self)
         anim.setStartValue(float(start))
         anim.setEndValue(float(target))
@@ -17068,6 +17554,12 @@ class NocturneMainWindow(QMainWindow):
                 self._LEFT_SIDEBAR_COMPACT_WIDTH,
                 int(round(animated_width)),
             )
+            # Two timer ticks can land on the same pixel width at the slow end
+            # of the ease-out; re-laying the window out for those frames would
+            # only cost time.
+            if applied[0] == width:
+                return
+            applied[0] = width
             host.setFixedWidth(width)
             # The host lives in the splitter, so the splitter has to rebalance
             # each frame; otherwise the centre panel keeps its old width and a
@@ -17373,6 +17865,7 @@ class NocturneMainWindow(QMainWindow):
 
         host.setFixedWidth(start)
         self.right_strip.set_transition_progress(start_progress)
+        applied = [start]
         generation = self._right_sidebar_anim_gen + 1
         self._right_sidebar_anim_gen = generation
         anim = QVariantAnimation(self)
@@ -17395,10 +17888,14 @@ class NocturneMainWindow(QMainWindow):
                 return
             progress = max(0.0, min(1.0, float(value)))
             width = max(strip, int(round(strip + (full - strip) * progress)))
-            host.setFixedWidth(width)
-            # Keep the splitter's right cell anchored to the window edge; the
-            # fixed width alone would leave the rail floating with a gap.
-            self._layout_right_sidebar(width)
+            if applied[0] != width:
+                applied[0] = width
+                host.setFixedWidth(width)
+                # Keep the splitter's right cell anchored to the window edge;
+                # the fixed width alone would leave the rail floating with a
+                # gap. Skipped when the eased value lands on the same pixel:
+                # re-laying the window out then would only cost time.
+                self._layout_right_sidebar(width)
             self.right_strip.set_transition_progress(progress)
 
         def on_finished():
@@ -17529,6 +18026,7 @@ class NocturneMainWindow(QMainWindow):
         target_progress = 1.0
         self._apply_left_sidebar_morph(start_progress)
         span = float(self._LEFT_SIDEBAR_WIDTH - self._LEFT_SIDEBAR_COMPACT_WIDTH)
+        applied = [start]
         anim = QVariantAnimation(self)
         anim.setStartValue(float(start))
         anim.setEndValue(float(target))
@@ -17547,8 +18045,10 @@ class NocturneMainWindow(QMainWindow):
                 self._LEFT_SIDEBAR_COMPACT_WIDTH,
                 int(round(animated_width)),
             )
-            host.setFixedWidth(width)
-            self._layout_left_sidebar(width)
+            if applied[0] != width:
+                applied[0] = width
+                host.setFixedWidth(width)
+                self._layout_left_sidebar(width)
             distance = float(target - start)
             fraction = (
                 1.0
@@ -17594,6 +18094,7 @@ class NocturneMainWindow(QMainWindow):
             return
 
         host.setFixedWidth(start)
+        applied = [start]
         anim = QVariantAnimation(self)
         anim.setStartValue(float(start))
         anim.setEndValue(float(target))
@@ -17611,6 +18112,9 @@ class NocturneMainWindow(QMainWindow):
             if self._right_sidebar_settle is not anim:
                 return
             width = max(self._SIDEBAR_STRIP_WIDTH, int(round(float(value))))
+            if applied[0] == width:
+                return
+            applied[0] = width
             host.setFixedWidth(width)
             self._layout_right_sidebar(width)
 
@@ -17727,6 +18231,11 @@ class NocturneMainWindow(QMainWindow):
 
     # --- IN-EDITOR LYRIC SEARCH BAR ---
     def focus_lyric_search(self):
+        # The shortcut is window-wide, so bring the sheet forward before the bar
+        # appears; otherwise the caret lands in a field on a hidden page.
+        stack = getattr(self, "center_stack", None)
+        if stack is not None and stack.currentWidget() is not getattr(self, "lyric_page", None):
+            self.show_workspace_page("editor")
         self.find_bar_widget.setVisible(True)
         self.lyric_search_input.setFocus()
         self.lyric_search_input.selectAll()
@@ -18174,8 +18683,14 @@ class NocturneMainWindow(QMainWindow):
             return False
 
         self.lyric_editor.line_timestamps[line_index] = max(0, int(time_ms))
-        self.lyric_editor._refresh_line_timestamps()
-        self.line_timestamps = dict(self.lyric_editor.line_timestamps)
+        # The lyric text has not changed, so the existing timestamps are still
+        # valid: skip the full-text resync (two splits/decorations of the whole
+        # document) that textChanged triggers, and only drop stale indexes.
+        timestamps = self.lyric_editor.line_timestamps
+        block_count = self.lyric_editor.document().blockCount()
+        if any(not 0 <= int(index) < block_count for index in timestamps):
+            self.lyric_editor._refresh_line_timestamps()
+        self.line_timestamps = dict(timestamps)
         self._refresh_timed_ui()
         return True
 
@@ -18221,9 +18736,9 @@ class NocturneMainWindow(QMainWindow):
             marker for marker in (self.beat_markers or [])
             if marker.get("source") not in ("lyric_line", "lyric_section")
         ]
-        for line_index, ms in sorted((self.line_timestamps or {}).items()):
-            line_index = int(line_index)
-            ms = int(ms)
+        for raw_line_index, raw_ms in sorted((self.line_timestamps or {}).items()):
+            line_index = int(raw_line_index)
+            ms = int(raw_ms)
             if not 0 <= line_index < self.lyric_editor.document().blockCount():
                 continue
             text = self.lyric_editor.document().findBlockByNumber(line_index).text().strip()
@@ -18235,8 +18750,8 @@ class NocturneMainWindow(QMainWindow):
                 "source": "lyric_line",
                 "line_index": line_index,
             })
-        for line_index, label in sorted((self.lrc_section_pins or {}).items()):
-            line_index = int(line_index)
+        for raw_line_index, label in sorted((self.lrc_section_pins or {}).items()):
+            line_index = int(raw_line_index)
             ms = int(self.line_timestamps.get(line_index, 0))
             following = [
                 (int(index), int(timestamp))
@@ -18677,7 +19192,6 @@ class NocturneMainWindow(QMainWindow):
         t = OBSIDIAN_PAGE_PALETTE
         accent_fg = t["accent_fg"]
         bg_surface = t["bg_surface"]
-        bg_elevated = t["bg_elevated"]
         border = t["border"]
         accent = t["accent"]
         accent_hover = t["accent_hover"]
@@ -19824,9 +20338,19 @@ class NocturneMainWindow(QMainWindow):
         return safe or "Untitled_Track"
 
     def save_track(self):
-        title = self.track_title_input.text().strip() or "Untitled_Track"
-        base_safe = self._sanitize_track_filename(title)
         prev_safe = getattr(self, "current_track_safe_name", None)
+        title = self.track_title_input.text().strip()
+        if not title:
+            # An empty title is not a name: saving one would rename the track to
+            # "Untitled_Track" while it is being retyped. Keep the stored name,
+            # and leave a brand-new sheet unwritten until it holds something.
+            if prev_safe:
+                title = prev_safe
+            elif self._sheet_has_content():
+                title = "Untitled_Track"
+            else:
+                return
+        base_safe = self._sanitize_track_filename(title)
         old_filepath = os.path.join(self.vault_dir, f"{prev_safe}.json") if prev_safe else None
 
         safe_name = base_safe
@@ -19913,9 +20437,10 @@ class NocturneMainWindow(QMainWindow):
         if getattr(self, "_is_loading_track", False):
             return
         # A Home scrapbook or a title edit with no open sheet must never
-        # overwrite a same-named vault file or invent a placeholder track.
-        if getattr(self, "current_track_safe_name", None) or self.lyric_editor.toPlainText().strip():
-            self.save_track()
+        # overwrite a same-named vault file or invent a placeholder track, and
+        # neither may typing and then deleting a title: a blank title is not a
+        # track name, it would be stored as "Untitled_Track".
+        self.save_track()
 
     @staticmethod
     def _vault_row_tooltip(display_title: str, timestamp_str: str) -> str:
@@ -22312,6 +22837,16 @@ class NocturneMainWindow(QMainWindow):
         else:
             self.track_tabs.deactivate()
 
+    def _sheet_has_content(self) -> bool:
+        """True once the active sheet holds anything worth storing as a track."""
+        if self.track_title_input.text().strip():
+            return True
+        if self.lyric_editor.toPlainText().strip() or self.stash_editor.toPlainText().strip():
+            return True
+        if self.line_timestamps or self.lrc_section_pins:
+            return True
+        return bool(self.beat_markers or self.beat_path)
+
     def _has_active_workspace(self) -> bool:
         if getattr(self, "current_track_safe_name", None):
             return True
@@ -22346,7 +22881,6 @@ class NocturneMainWindow(QMainWindow):
         if self.find_bar_widget.isVisible():
             self.clear_lyric_search()
             return
-        pass  # settings is a modal dialog — ESC handled by the dialog itself
         if self._focus_is_text_input():
             return
         self.close_track()
