@@ -1,3 +1,6 @@
 PySide6
 pronouncing
 cmudict
+cryptography
+google-api-python-client
+google-auth-oauthlib
