@@ -10,6 +10,11 @@ import hashlib
 import hmac
 import secrets
 from functools import lru_cache
+from collections import OrderedDict
+import heapq
+import threading
+import gc
+import time
 from collections import defaultdict
 
 try:
@@ -28,7 +33,6 @@ except Exception:
     HAS_CMUDICT = False
 
 _ACTIVE_PROFILE_KEYS: dict[str, bytes] = {}
-
 
 def set_active_profile_key(profile_dir: str, raw_key: bytes):
     if profile_dir and raw_key:
@@ -184,22 +188,22 @@ def _rhyming_part(phones) -> str:
 # =====================================================================
 ONLINE_CURATED_CATALOG = [
     {
-        "category": "English Slang",
-        "name": "Urban & Hip-Hop Slang (Core)",
-        "desc": "Modern rap, AAVE, and street terminology",
-        "url": "https://raw.githubusercontent.com/dariusk/corpora/master/data/words/proverbs.json",
+        "category": "English",
+        "name": "English - Frequency Words",
+        "desc": "High frequency words - over 200,000 ",
+        "url": "https://raw.githubusercontent.com/zydou/high-frequency-words/refs/heads/master/200k.txt",
     },
     {
-        "category": "Bahasa Melayu",
-        "name": "BM & Bahasa Pasar Extended",
-        "desc": "Malaysian urban, KL street & Manglish vocabulary",
-        "url": "https://raw.githubusercontent.com/hermitdave/FrequencyWords/master/content/2018/ms/ms_50k.txt",
+        "category": "Malay (165k words)",
+        "name": "Bahasa Malaysia",
+        "desc": "Over 165,400 words - library from Leipzig Corpora",
+        "url": "https://raw.githubusercontent.com/muhdrasydan99/nocturne-words-library/refs/heads/main/lang/ms_165k.txt",
     },
     {
-        "category": "English Vocab",
-        "name": "English 10k Frequency Words",
-        "desc": "Core English vocabulary for fast offline rhyme lookup",
-        "url": "https://raw.githubusercontent.com/first20hours/google-10000-english/master/google-10000-english-no-swears.txt",
+     "category": "English",
+        "name": "English",
+        "desc": "Over 137,485 words - library from Leipzig Corpora ",
+        "url": "https://raw.githubusercontent.com/muhdrasydan99/nocturne-words-library/refs/heads/main/lang/en_137k.txt",
     },
 ]
 
@@ -755,6 +759,8 @@ def _strip_stress(phones: list[str] | tuple[str, ...]) -> tuple[str, ...]:
 # LEXICON MANAGER (PROFILE-SCOPED CUSTOM SLANG + LANGUAGE PACKS)
 # =====================================================================
 class LexiconManager:
+    version = 0  # bumped whenever slang, packs or pronunciations change
+
     def __init__(self):
         self.profile_dir = None
         self.custom_slang = {}
@@ -789,6 +795,7 @@ class LexiconManager:
         self._rebuild_active_pack_set()
 
     def _save_slang(self):
+        self.version += 1
         if not self.profile_dir:
             return
         write_encrypted_profile_json(
@@ -798,6 +805,7 @@ class LexiconManager:
         )
 
     def _save_pron(self):
+        self.version += 1
         if not self.profile_dir:
             return
         write_encrypted_profile_json(
@@ -872,6 +880,7 @@ class LexiconManager:
         )
 
     def _rebuild_active_pack_set(self):
+        self.version += 1
         words = set()
         for pdata in self.language_packs.values():
             if pdata.get("enabled", True):
@@ -913,7 +922,8 @@ class LexiconManager:
             self._rebuild_active_pack_set()
             self._save_packs()
 
-    def get_phonetic_profile(self, word: str, force_lang: str | None = None) -> dict:
+    def get_phonetic_profile(self, word: str, force_lang: str | None = None,
+                             cache: bool = True) -> dict:
         w_low = re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "", word).lower()
         if not w_low:
             return {"word": word, "norm": "", "lang": "EN", "phones": [], "units": [], "syllables": 0,
@@ -951,7 +961,8 @@ class LexiconManager:
             "syllables": syl_count,
             "pron_override": bool(override),
         }
-        self._phoneme_cache[cache_key] = profile
+        if cache:
+            self._phoneme_cache[cache_key] = profile
         return profile
 
 
@@ -1387,7 +1398,7 @@ def analyze_lyrics(
 
 
 # =====================================================================
-# RHYME ENGINE SIDEBAR LOOKUP (FULL 134K CMU + BM + PACKS + SLANT)
+# RHYME ENGINE SIDEBAR LOOKUP 
 # =====================================================================
 _RHYME_PART_INDEX: dict[str, list[tuple[str, int]]] = {}
 _VOWEL_TAIL_INDEX: dict[str, list[tuple[str, int]]] = {}
@@ -1395,11 +1406,25 @@ _BM_RHYME_INDEX: list[tuple[str, dict]] = []
 _BM_RHYME_INDEX_SIG: tuple[int, int] = (-1, -1)
 
 
+_CMU_INDEX_LOCK = threading.RLock()
+_CMU_INDEX_READY = False
+
+
 def _ensure_rhyme_lookup_indexes() -> None:
-    if _RHYME_PART_INDEX:
+    """Thread-safe: nobody can read a half-built index."""
+    global _CMU_INDEX_READY
+    if _CMU_INDEX_READY:
         return
+    with _CMU_INDEX_LOCK:
+        if not _CMU_INDEX_READY:
+            _build_cmu_indexes()
+            _CMU_INDEX_READY = True
+
+
+def _build_cmu_indexes() -> None:
 
     seen_pairs: set[tuple[str, str]] = set()
+    near_done: set[str] = set()
 
     def _index_word(w_low: str, phones: list[str] | tuple[str, ...]):
         part = _rhyming_part(phones)
@@ -1416,13 +1441,25 @@ def _ensure_rhyme_lookup_indexes() -> None:
         part_tokens = part.split()
         if part_tokens:
             lead_vowel = part_tokens[0]
-            if lead_vowel in VOWEL_FEATURES:
-                _VOWEL_TAIL_INDEX.setdefault(lead_vowel, []).append((w_low, syls))
+            if lead_vowel in VOWEL_FEATURES and (w_low, lead_vowel) not in near_done:
+                near_done.add((w_low, lead_vowel))
+                tail = _rhyme_tail_units(extract_syllable_units(
+                    list(EN_ARPABET_OVERRIDES.get(w_low) or phones)))
+                if tail and tail[0]["vowel"] == lead_vowel:
+                    key = tuple(u["vowel"] for u in tail)
+                    codas = tuple(tuple(u["coda"]) for u in tail)
+                    # words with the same ending share one group
+                    _VOWEL_TAIL_INDEX.setdefault(key, {}).setdefault(codas, []).append(w_low)
 
     for w_ov, ph_ov in EN_ARPABET_OVERRIDES.items():
         _index_word(w_ov, ph_ov)
 
+    background = threading.current_thread() is not threading.main_thread()
+    slice_start = time.perf_counter()
     for w_cmu, prons in _CMU_DICT.items():
+        if background and time.perf_counter() - slice_start >= BUILD_SLICE_SECONDS:
+            time.sleep(BUILD_PAUSE_SECONDS)
+            slice_start = time.perf_counter()
         if not re.match(r"^[a-z][a-z'-]{1,22}$", w_cmu):
             continue
         for pr in prons[:2]:
@@ -1492,7 +1529,114 @@ def _syl_badge(syls: int) -> str:
     return f" ·{syls}s" if syls >= 2 else ""
 
 
-def find_rhymes_for_word(word: str, limit: int = 250) -> dict:
+# ---------------------------------------------------------------------
+# FAST RHYME INDEX (built once, supports 300k+ pack words)
+# Every possible match shares the target's final sound (last vowel + what follows),
+# so words are bucketed by that sound, then by the second-last vowel.
+# Entry: (word, stripped_phones, syllables, lang, rhyming_part)
+# ---------------------------------------------------------------------
+_INDEX_LOCK = threading.RLock()
+_INDEX = {"sig": None, "bm": {}, "custom": {}}
+_RESULT_CACHE: OrderedDict = OrderedDict()
+_RESULT_CACHE_SIZE = 512
+BUILD_SLICE_SECONDS = 0.004  # work this long ...
+BUILD_PAUSE_SECONDS = 0.006  # ... then give the UI this long (bigger = smoother, slower build)
+
+
+def _index_signature() -> tuple:
+    packs = LEXICON.active_pack_words
+    return (LEXICON.version, id(packs), len(packs), len(LEXICON.custom_slang))
+
+
+def _add_to_index(table: dict, word: str, prof: dict, shared: dict):
+    phones = _strip_stress(prof["phones"])
+    phones = shared.setdefault(phones, phones)  # identical sounds stored once
+    vowels = _vowel_positions(phones)
+    if not vowels:
+        return
+    penult = phones[vowels[-2]] if len(vowels) >= 2 else ""
+    rpart = _rhyming_part(prof["phones"]) if prof["lang"] != "BM" else ""
+    table.setdefault(phones[vowels[-1]:], {}).setdefault(penult, []).append(
+        (word, phones, prof["syllables"], prof["lang"], rpart))
+
+
+def _get_rhyme_index() -> dict:
+    sig = _index_signature()
+    if _INDEX["sig"] == sig:
+        return _INDEX
+    with _INDEX_LOCK:
+        sig = _index_signature()
+        if _INDEX["sig"] == sig:
+            return _INDEX
+        packs = set(LEXICON.active_pack_words)  # snapshot
+        slang = set(LEXICON.custom_slang)
+        bm: dict = {}
+        custom: dict = {}
+        shared: dict = {}
+        # Pausing often lets the UI thread run while this builds in the background.
+        # Automatic garbage collection is paused too: with this many new objects it
+        # causes long freezes.
+        background = threading.current_thread() is not threading.main_thread()
+        gc_was_on = gc.isenabled()
+        gc.disable()
+        try:
+            slice_start = time.perf_counter()
+            for raw in packs | slang | BM_LEXICON_HINTS:
+                if background and time.perf_counter() - slice_start >= BUILD_SLICE_SECONDS:
+                    time.sleep(BUILD_PAUSE_SECONDS)
+                    slice_start = time.perf_counter()
+                word = raw.strip()
+                if not word:
+                    continue
+                tail_word = word.split()[-1] if " " in word else word
+                prof = LEXICON.get_phonetic_profile(tail_word, cache=False)
+                if raw in packs or raw in slang:
+                    _add_to_index(custom, word, prof, shared)
+                if raw in BM_LEXICON_HINTS or (
+                        raw in packs and detect_word_language(raw, packs) == "BM"):
+                    bm_prof = (prof if prof["lang"] == "BM" and tail_word == word
+                               else LEXICON.get_phonetic_profile(raw, force_lang="BM", cache=False))
+                    if bm_prof["units"]:
+                        _add_to_index(bm, raw, bm_prof, shared)
+        except BaseException:
+            if gc_was_on:
+                gc.enable()
+            raise
+        if gc_was_on:
+            gc.freeze()  # the finished index is long-lived: never rescan it
+            gc.enable()
+        _RESULT_CACHE.clear()
+        _INDEX.update(sig=sig, bm=bm, custom=custom)
+    return _INDEX
+
+
+def is_rhyme_index_ready() -> bool:
+    """Cheap check so the UI never waits for the index to be built."""
+    return _CMU_INDEX_READY and _INDEX["sig"] == _index_signature()
+
+
+def warm_up_rhyme_index():
+    """Call from a background thread at app start (and after changing packs)."""
+    _ensure_rhyme_lookup_indexes()
+    _get_rhyme_index()
+
+
+def find_rhymes_for_word(word: str, limit: int = 150) -> dict:
+    """Cached wrapper: moving the cursor back to a word costs nothing."""
+    with _INDEX_LOCK:
+        _get_rhyme_index()
+        key = (word.strip(), limit)
+        result = _RESULT_CACHE.get(key)
+        if result is None:
+            result = _RESULT_CACHE[key] = _search_rhymes(word, limit)
+            if len(_RESULT_CACHE) > _RESULT_CACHE_SIZE:
+                _RESULT_CACHE.popitem(last=False)
+        else:
+            _RESULT_CACHE.move_to_end(key)
+        return {k: (list(v) if isinstance(v, (list, tuple)) else v) for k, v in result.items()}
+
+
+def _search_rhymes(word: str, limit: int) -> dict:
     clean = re.sub(r"^[^A-Za-z0-9'-]+|[^A-Za-z0-9'-]+$", "", word).strip()
     if not clean:
         return {
@@ -1526,24 +1670,29 @@ def find_rhymes_for_word(word: str, limit: int = 250) -> dict:
             if p_cmu and p_cmu not in target_parts:
                 target_parts.append(p_cmu)
 
-    def _match_tier(c_prof: dict) -> int:
-        c_phones = _strip_stress(c_prof["phones"])
-        if not c_phones:
-            return 0
+    target_tails = [tuple(p.split()) for p in target_parts]
+
+    def _match_tier(entry: tuple) -> int:
+        _, c_phones, _, c_lang, c_rpart = entry
         if is_bm:
             return _bm_rhyme_tier(t_phones, c_phones)
-        if c_prof["lang"] == "BM":
-            for part in target_parts:
-                p = tuple(part.split())
-                v = _vowel_positions(c_phones)
-                if v and c_phones[-len(p):] == p:
-                    return 4
-            return 0
-        return 4 if _rhyming_part(c_prof["phones"]) in target_parts else 0
+        if c_lang == "BM":
+            return 4 if any(c_phones[-len(p):] == p for p in target_tails) else 0
+        return 4 if c_rpart in target_parts else 0
 
-    def _closeness(c_prof: dict) -> tuple:
-        return (-_shared_suffix_len(t_phones, _strip_stress(c_prof["phones"])),
-                abs(c_prof["syllables"] - target_prof["syllables"]))
+    def _closeness(entry: tuple) -> tuple:
+        return (-_shared_suffix_len(t_phones, entry[1]),
+                abs(entry[2] - target_prof["syllables"]))
+
+    # which final sounds can possibly match this target
+    sources = [t_phones] if is_bm else target_tails
+    rimes = set()
+    for phones in sources:
+        v = _vowel_positions(phones)
+        if v:
+            rimes.add(phones[v[-1]:])
+    t_vowels = _vowel_positions(t_phones)
+    t_penult = t_phones[t_vowels[-2]] if is_bm and len(t_vowels) >= 2 else None
 
     perfect_en: list[str] = []
     if not is_bm:
@@ -1560,57 +1709,63 @@ def find_rhymes_for_word(word: str, limit: int = 250) -> dict:
         perfect_en = [f"{c}{_syl_badge(v[3])}"
                       for c, v in sorted(found.items(), key=lambda kv: kv[1][:3])][:limit]
 
-    bm_matches = []
-    for cand, c_prof in _get_bm_rhyme_pool():
-        if cand != norm:
-            tier = _match_tier(c_prof)
-            if tier:
-                bm_matches.append((tier, _closeness(c_prof), cand, c_prof))
+    index = _get_rhyme_index()
 
-    custom_matches = []
-    custom_pool = set(LEXICON.custom_slang.keys()) | set(LEXICON.active_pack_words)
-    for cand in sorted(custom_pool):
-        if cand != norm:
-            c_prof = LEXICON.get_phonetic_profile(cand)
-            tier = _match_tier(c_prof)
-            if tier:
-                custom_matches.append((tier, _closeness(c_prof), cand, c_prof))
+    def _collect(table: dict, penult: str | None) -> list:
+        matches = []
+        for rime in rimes:
+            groups = table.get(rime, {})
+            selected = groups.values() if penult is None else (groups.get(penult, ()),)
+            for group in selected:
+                for entry in group:
+                    if entry[0] != norm:
+                        tier = _match_tier(entry)
+                        if tier:
+                            matches.append((tier, _closeness(entry), entry[0], entry[2]))
+        return matches
+
+    # Fast path: only words sharing the second-last vowel can be true Malay rhymes
+    bm_matches = _collect(index["bm"], t_penult)
+    custom_matches = _collect(index["custom"], t_penult)
+    if t_penult is not None and not (bm_matches or custom_matches):
+        bm_matches = _collect(index["bm"], None)  # near rhymes only
+        custom_matches = _collect(index["custom"], None)
 
     best = max((m[0] for m in bm_matches + custom_matches), default=0)
 
     def _top(matches):
-        return sorted((m for m in matches if m[0] == best and best >= 2), key=lambda m: (m[1], m[2]))
+        return heapq.nsmallest(
+            limit, (m for m in matches if m[0] == best and best >= 2), key=lambda m: (m[1], m[2]))
 
-    perfect_bm = [f"{c}{_syl_badge(p['syllables'])}" for _, _, c, p in _top(bm_matches)][:limit]
+    perfect_bm = [f"{c}{_syl_badge(n)}" for _, _, c, n in _top(bm_matches)]
 
-    perfect_custom: list[str] = []
-    for _, _, cand, _p in _top(custom_matches):
-        is_slang = cand in LEXICON.custom_slang
-        perfect_custom.append(f"{cand} [slang]" if is_slang else cand)
-    perfect_custom = perfect_custom[:limit]
+    perfect_custom: list[str] = [
+        f"{c} [slang]" if c in LEXICON.custom_slang else c for _, _, c, _n in _top(custom_matches)]
 
     slant: list[str] = []
     if not (perfect_en or perfect_bm or perfect_custom):
         near: dict[str, tuple] = {}
-        for tier, key, cand, c_prof in bm_matches + custom_matches:
+        for _tier, key, cand, _n in bm_matches + custom_matches:
             near[cand] = (0, key, cand, f"{cand} [near]")
         if not is_bm:
             t_tail = _rhyme_tail_units(target_prof["units"])
-            lead_v = t_tail[0]["vowel"] if t_tail else ""
-            for cand, _syls in _VOWEL_TAIL_INDEX.get(lead_v, []):
-                if cand == norm or cand in near:
-                    continue
-                c_units = extract_syllable_units(_lookup_cmu_phones(cand))
-                c_tail = _rhyme_tail_units(c_units)
-                if len(c_tail) != len(t_tail) or c_tail[0]["vowel"] != lead_v:
-                    continue
-                if any(a["vowel"] != b["vowel"] for a, b in zip(t_tail, c_tail)):
-                    continue
-                conf = sum(consonant_seq_similarity(a["coda"], b["coda"])
-                           for a, b in zip(t_tail, c_tail)) / len(t_tail)
+            groups = _VOWEL_TAIL_INDEX.get(tuple(u["vowel"] for u in t_tail), {})
+            best_groups = []
+            for codas, words in groups.items():
+                conf = sum(consonant_seq_similarity(a["coda"], b)
+                           for a, b in zip(t_tail, codas)) / len(t_tail)
                 if conf >= 0.5:
-                    pct = int(65 + 34 * min(conf, 1.0))
-                    near[cand] = (1, (-conf, len(cand)), cand, f"{cand} [{pct}%]")
+                    best_groups.append((conf, words))
+            best_groups.sort(key=lambda g: -g[0])
+            added = 0
+            for conf, words in best_groups:
+                pct = int(65 + 34 * min(conf, 1.0))
+                for cand in heapq.nsmallest(NEAREST_LIMIT + 1, words, key=lambda w: (len(w), w)):
+                    if cand != norm and cand not in near:
+                        near[cand] = (1, (-conf, len(cand)), cand, f"{cand} [{pct}%]")
+                        added += 1
+                if added >= NEAREST_LIMIT * 2 and conf < best_groups[0][0]:
+                    break
         slant = [v[3] for v in sorted(near.values(), key=lambda v: v[:3])][:min(limit, NEAREST_LIMIT)]
 
     return {
@@ -1831,3 +1986,216 @@ def fetch_repo_wordlist_files(repo_full_name: str, branch: str = "main") -> list
                 "raw_url": f"https://raw.githubusercontent.com/{repo_full_name}/{branch}/{path}",
             })
     return files[:40]
+
+def check_rhyme_pair(word_a: str, word_b: str) -> dict:
+    """Compare two words/phrases and return phonetic similarity breakdown."""
+    w1 = re.sub(r"[^a-zA-Z0-9'-]", "", (word_a or "").strip().lower())
+    w2 = re.sub(r"[^a-zA-Z0-9'-]", "", (word_b or "").strip().lower())
+
+    if not w1 or not w2:
+        return {"score": 0, "label": "Enter 2 words", "phon_a": "-", "phon_b": "-", "match_part": "-"}
+
+    if w1 == w2:
+        return {"score": 100, "label": "Identical Word", "phon_a": w1.upper(), "phon_b": w2.upper(), "match_part": w1.upper()}
+
+    # Analisis kedua-dua perkataan melalui enjin sedia ada
+    sample_text = f"{w1}\n{w2}"
+    res = analyze_lyrics(sample_text, rhyme_window=4, granularity="syllable")
+    tokens = res.get("tokens", [])
+
+    tok_a = tokens[0] if len(tokens) >= 1 else {}
+    tok_b = tokens[1] if len(tokens) >= 2 else {}
+
+    key_a = str(tok_a.get("rhyme_key") or tok_a.get("phonetic") or w1[-3:])
+    key_b = str(tok_b.get("rhyme_key") or tok_b.get("phonetic") or w2[-3:])
+
+    is_exact_group = (
+        tok_a.get("rhyme_group") is not None
+        and tok_a.get("rhyme_group") == tok_b.get("rhyme_group")
+    )
+    is_near = bool(tok_a.get("near_rhyme") or tok_b.get("near_rhyme"))
+
+    # Kira persamaan ekor fonetik / vokal
+    tail_a = key_a.split("-")[-1] if "-" in key_a else key_a[-3:]
+    tail_b = key_b.split("-")[-1] if "-" in key_b else key_b[-3:]
+
+    vowels_a = "".join(re.findall(r"[aeiou]+", w1))
+    vowels_b = "".join(re.findall(r"[aeiou]+", w2))
+
+    if is_exact_group:
+        score = 96 if tail_a == tail_b else 88
+        label = "🔥 Perfect / Strong Rhyme"
+    elif tail_a == tail_b and len(tail_a) >= 2:
+        score = 85
+        label = "✨ End-Syllable Rhyme"
+    elif is_near or (vowels_a and vowels_b and vowels_a[-2:] == vowels_b[-2:]):
+        score = 68
+        label = "〰 Slant / Assonance Match"
+    elif vowels_a and vowels_b and vowels_a[-1:] == vowels_b[-1:]:
+        score = 45
+        label = "🔸 Loose Vowel Match"
+    else:
+        score = 12
+        label = "✖ Weak / No Rhyme"
+
+    return {
+        "score": score,
+        "label": label,
+        "phon_a": key_a.upper(),
+        "phon_b": key_b.upper(),
+        "match_part": tail_a.upper() if score >= 45 else "NONE",
+    }
+
+def run_songwriting_coach(lyrics_text: str, mode: str = "critique", focus_problem: str = "") -> dict:
+    """Offline Songwriting Coach following Vocaler SKILL.md rules (no ghostwriting, quote real lines)."""
+    raw_lines = [ln.strip() for ln in (lyrics_text or "").splitlines()]
+    lyric_lines = [ln for ln in raw_lines if ln and not (ln.startswith("[") and ln.endswith("]"))]
+    section_headers = [ln.upper() for ln in raw_lines if ln.startswith("[") and ln.endswith("]")]
+
+    # 1. Mode: Writer's Block (tidak perlukan lirik penuh)
+    if mode == "block":
+        exercises = [
+            ("Object Writing (5 Mins)", "Pick one physical object near you right now (e.g. a cracked phone screen, cold kopi, rain on zinc). Write non-stop for 5 minutes using only the 5 senses—no rhyming allowed."),
+            ("Destination Writing", "Write your ending hook line first—the exact truth you want the listener to remember—then write 4 bars leading into that landing."),
+            ("Title-First Constraint", "Lock a 2-to-4 word song title. Every bar in your first 8 lines must connect back to an image implied by that title."),
+        ]
+        ex_title, ex_desc = exercises[len(lyric_lines) % len(exercises)]
+        return {
+            "what_works": "You showed up to the blank page with a clear intent to break through resistance instead of forcing generic filler bars.",
+            "notes": [
+                "Waiting for a 'perfect' opening bar stalls momentum (why: your inner editor blocks raw ideas before they exist) — Ask yourself: What is the ugliest, most honest 4-bar version I can write in 3 minutes?",
+                "Starting with abstract emotions ('sad', 'hustle', 'pain') feels vague (why: listeners connect to scenes they can picture) — Ask yourself: What specific place, time, or object proves that feeling?",
+            ],
+            "exercise": f"{ex_title}: {ex_desc}",
+            "next_step": "Set a 10-minute timer, write 8 unedited lines in the canvas without hitting Backspace, then run Professional Critique.",
+        }
+
+    if not lyric_lines:
+        return {
+            "what_works": "Your canvas is clean and ready for a fresh draft.",
+            "notes": [
+                "No lyrics detected in the active editor yet (why: feedback requires real lines to quote and measure) — Ask yourself: What single moment or story is this track about?",
+            ],
+            "exercise": "10-Minute Timed Draft: Write at least 8 bars in your natural voice before checking rhymes.",
+            "next_step": "Draft 4 to 8 bars in the editor, then click Analyze again.",
+        }
+
+    # Analisis baris melalui enjin fonetik sedia ada
+    analysis = analyze_lyrics("\n".join(lyric_lines), rhyme_window=4, granularity="syllable")
+    tokens = analysis.get("tokens", [])
+
+    # Kira suku kata & skema rima hujung setiap baris
+    line_syllables = []
+    end_keys = []
+    for idx, ln in enumerate(lyric_lines):
+        words = re.findall(r"[a-zA-Z0-9'-]+", ln.lower())
+        syl = sum(max(1, len(re.findall(r"[aeiouy]+", w))) for w in words) if words else 0
+        line_syllables.append(syl)
+        line_toks = [t for t in tokens if t.get("line") == idx]
+        if line_toks:
+            end_keys.append(str(line_toks[-1].get("rhyme_key") or words[-1][-2:]))
+        else:
+            end_keys.append(words[-1][-2:] if words else "")
+
+    # Kenal pasti skema rima 4 baris pertama
+    scheme_letters = []
+    seen_keys = {}
+    alphabet = "ABCD"
+    for k in end_keys[:4]:
+        if k not in seen_keys:
+            seen_keys[k] = alphabet[len(seen_keys)] if len(seen_keys) < 4 else "X"
+        scheme_letters.append(seen_keys[k])
+    rhyme_scheme = "".join(scheme_letters) if len(scheme_letters) == 4 else ""
+
+    # Cari baris paling kuat untuk "What works"
+    best_idx = 0
+    best_score = -1
+    for i, ln in enumerate(lyric_lines):
+        w_cnt = len(ln.split())
+        # Beri keutamaan kepada baris dengan kepadatan suku kata seimbang & perkataan konkrit
+        sc = w_cnt + (3 if 7 <= line_syllables[i] <= 14 else 0)
+        if sc > best_score:
+            best_score = sc
+            best_idx = i
+
+    quoted_best = lyric_lines[best_idx]
+    scheme_note = f" Your opening 4-bar end-rhyme scheme locks into {rhyme_scheme}." if rhyme_scheme and len(set(rhyme_scheme)) < 4 else ""
+    what_works = f"Line {best_idx + 1} (\"{quoted_best}\") carries clear rhythmic momentum ({line_syllables[best_idx]} syllables).{scheme_note}"
+
+    # Bina Notes (maksimum 3)
+    notes = []
+
+    # Semak Clichés (EN & BM)
+    cliches = [
+        "from the bottom", "started from the bottom", "broken heart", "tears fall",
+        "chase my dreams", "chasing dreams", "haters gonna hate", "fake friends",
+        "real ones", "pain inside", "lost in the dark", "hujan turun", "hati luka",
+        "air mata", "mimpi indah", "janji palsu", "dunia kejam"
+    ]
+    found_cliche = None
+    cliche_line_num = 0
+    for i, ln in enumerate(lyric_lines):
+        low = ln.lower()
+        for c in cliches:
+            if c in low:
+                found_cliche = c
+                cliche_line_num = i + 1
+                break
+        if found_cliche:
+            break
+
+    if found_cliche:
+        notes.append(
+            f"Line {cliche_line_num} uses the stock phrase '{found_cliche}' (why: clichés feel predictable so listeners tune out) — Ask yourself: What specific detail from your own life shows this instead?"
+        )
+
+    # Semak Abstract vs Concrete ("Show, don't tell")
+    abstract_words = {"love", "pain", "hate", "sad", "happy", "alone", "lost", "broken", "soul", "dream", "cinta", "rindu", "sedih", "kecewa", "sakit", "jiwa", "sunyi"}
+    all_words = re.findall(r"[a-zA-Z']+", " ".join(lyric_lines).lower())
+    abs_hits = [w for w in all_words if w in abstract_words]
+    if len(abs_hits) >= 2 and len(notes) < 3:
+        sample_abs = ", ".join(dict.fromkeys(abs_hits[:3]))
+        notes.append(
+            f"Heavy reliance on abstract words ({sample_abs}) (why: 'telling' emotions leaves the listener with nothing visual to hold onto) — Ask yourself: Which 2 abstract words can you replace with something a camera could film?"
+        )
+
+    # Semak lompatan suku kata (Cadence / Prosody)
+    if len(line_syllables) >= 2 and len(notes) < 3:
+        diffs = [(abs(line_syllables[i] - line_syllables[i - 1]), i) for i in range(1, len(line_syllables))]
+        max_jump, jump_idx = max(diffs, key=lambda x: x[0])
+        if max_jump >= 6:
+            notes.append(
+                f"Sharp syllable jump between Line {jump_idx} ({line_syllables[jump_idx - 1]} syl) and Line {jump_idx + 1} ({line_syllables[jump_idx]} syl) (why: sudden count swings can trip your vocal pocket on beat) — Ask yourself: Are you intentionally double-timing Line {jump_idx + 1}, or can you trim 2–3 filler words?"
+            )
+
+    # Semak struktur lagu (untuk Finish Song Plan atau draft pendek)
+    if (mode == "finish" or len(lyric_lines) < 12) and len(notes) < 3:
+        has_hook = any("HOOK" in h or "CHORUS" in h for h in section_headers)
+        if not has_hook:
+            notes.append(
+                f"Draft is currently {len(lyric_lines)} lines with no labeled [Hook] / [Chorus] section (why: without a central anchor, verses wander instead of building toward a payoff) — Ask yourself: Which 2 bars in your draft summarize the whole song's thesis?"
+            )
+
+    if not notes:
+        notes.append(
+            f"Your {len(lyric_lines)}-bar flow holds steady cadence, though end-rhymes stay mostly single-syllable (why: multi-syllabic end rhymes elevate replay value) — Ask yourself: Can you bend the last two words of Line 2 and Line 4 to share two vowel sounds?"
+        )
+
+    # Pilih Exercise & Next Step mengikut mode
+    if mode == "finish":
+        exercise = "Destination Writing (10 Mins): Write your 4-bar [Hook] first, then write a 4-bar [Bridge] that flips the perspective before returning to the hook."
+        next_step = "Add [Verse 1] and [Hook] headers in your lyrics, complete the missing section, and check your score in Pen Meter."
+    elif mode == "fix":
+        target = focus_problem.strip() or "your weakest bar"
+        exercise = f"3-Pass Rewrite on '{target}': Write 3 alternate versions of that single line—Pass 1 for pure meaning, Pass 2 for sharper imagery, Pass 3 for tighter rhythm."
+        next_step = "Test your new end-word pair inside the Rhyme Checker on the right panel to verify sound strength."
+    else:
+        exercise = "Object Writing (5 Mins): Pick one physical object mentioned or implied in your verse and list 5 sensory details (sight, sound, texture) to swap into your weak bars."
+        next_step = "Pick Note #1, revise just those lines in the editor, and use Rhyme Checker to verify your updated end rhymes."
+
+    return {
+        "what_works": what_works,
+        "notes": notes[:3],
+        "exercise": exercise,
+        "next_step": next_step,
+    }
