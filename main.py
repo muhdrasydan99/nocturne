@@ -17,7 +17,10 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from datetime import datetime
-from PySide6.QtCore import Qt, QTimer, QRect, QRectF, QPointF, QSize, QUrl, QThread, QEvent, Signal
+from PySide6.QtCore import (
+    Qt, QTimer, QRect, QRectF, QPointF, QSize, QUrl, QThread, QEvent, Signal,
+    QPropertyAnimation, QEasingCurve,
+)
 from PySide6.QtGui import (
     QColor, QPainter, QPen, QBrush, QLinearGradient, QRadialGradient, QPainterPath,
     QPixmap, QIcon, QTextFormat, QTextCharFormat,
@@ -26,21 +29,21 @@ from PySide6.QtGui import (
 from PySide6.QtMultimedia import QMediaPlayer, QAudioOutput, QSoundEffect
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
-    QPlainTextEdit, QTextEdit, QLabel, QPushButton, QLineEdit,
+    QPlainTextEdit, QTextEdit, QLabel, QPushButton, QToolButton, QLineEdit,
     QListWidget, QListWidgetItem, QSplitter, QFileDialog,
     QSlider, QTabWidget, QFrame, QToolTip, QSpinBox, QMessageBox,
     QDialog, QGridLayout, QInputDialog, QCheckBox, QComboBox, QFormLayout,
-    QProgressBar, QScrollArea, QSizePolicy, QMenu, QButtonGroup
+    QProgressBar, QScrollArea, QSizePolicy, QMenu, QButtonGroup, QStackedWidget
 )
 
 from lyric_engine import (
     LEXICON, ONLINE_CURATED_CATALOG, RHYME_PALETTE, ensure_offline_corpora,
-    analyze_lyrics, rate_lyrics_comprehensive, find_rhymes_for_word,
+    analyze_lyrics, rate_lyrics_comprehensive, find_rhymes_for_word, clean_up_lyrics,
     fetch_url_text, parse_wordlist_content, search_github_wordlists,
     fetch_repo_wordlist_files, set_active_profile_key, 
     derive_profile_crypto_key, write_encrypted_profile_json,
     read_encrypted_profile_json, check_rhyme_pair, run_songwriting_coach,
-    warm_up_rhyme_index,
+    warm_up_rhyme_index, is_rhyme_index_ready,
 )
 
 def resource_path(relative_path: str) -> Path:
@@ -76,7 +79,7 @@ def safe_qfont(family: str, size: int, bold: bool = False) -> QFont:
     return qf
 
 # =====================================================================
-# NOCTURNE THEMES (v1.1.0 UPDATE)
+# NOCTURNE THEMES (v1.2.0 UPDATE)
 # =====================================================================
 
 NOCTURNE_THEMES = {
@@ -286,6 +289,7 @@ def build_obsidian_qss(theme_id: str = "purple") -> str:
     accent_hover = t["accent_hover"]
     accent_soft = t["accent_soft"]
     accent_border = t["accent_border"]
+    accent_fg = t.get("accent_fg", "#FFFFFF")
     arrow_url = build_dropdown_arrow_svg()
 
     return f"""
@@ -309,7 +313,159 @@ QSplitter::handle:hover {{
 QFrame#PanelCard {{
     background-color: transparent;
     border: 1px solid {border};
+    border-radius: 14px;
+}}
+QFrame#SidePanel {{
+    background-color: {bg_surface};
+    border: none;
+}}
+QFrame#CenterPanel {{
+    background-color: {bg_base};
+    border: none;
+}}
+QScrollArea#SideScroll {{
+    background-color: transparent;
+    border: none;
+}}
+QScrollArea#HomeScroll {{
+    background-color: transparent;
+    border: none;
+}}
+QWidget#HomeScrollBody {{
+    background-color: transparent;
+}}
+QWidget#RightScrollBody {{
+    background-color: transparent;
+}}
+QFrame#TrackHeader {{
+    background-color: transparent;
+    border: none;
+    border-bottom: 1px solid {border};
+}}
+QFrame#TransportBar {{
+    background-color: {bg_surface};
+    border: 1px solid {border};
+    border-radius: 14px;
+}}
+QFrame#PenDock {{
+    background-color: {bg_surface};
+    border: none;
+    border-top: 1px solid {border};
+}}
+QFrame#SideDivider {{
+    background-color: {border};
+    border: none;
+}}
+QFrame#CollapsibleSection, QWidget#SectionBody {{
+    background-color: transparent;
+    border: none;
+}}
+QPushButton#NavBtn {{
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    color: #C9C6DA;
+    padding: 7px 10px;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QPushButton#NavBtn:hover {{
+    background-color: {accent_soft};
+    border-color: {accent_border};
+    color: #FFFFFF;
+}}
+QPushButton#NavBtn:checked {{
+    background-color: {accent_soft};
+    border: 1px solid {accent_border};
+    border-left: 3px solid {accent};
+    color: #FFFFFF;
+    padding-left: 12px;
+}}
+QToolButton#SectionToggle {{
+    background-color: transparent;
+    border: none;
+    color: #E4E4E7;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1.4px;
+    padding: 5px 2px;
+    text-align: left;
+}}
+QToolButton#SectionToggle:hover {{
+    color: {accent_hover};
+}}
+QLineEdit#TrackTitleInput {{
+    background-color: transparent;
+    border: none;
+    color: #FFFFFF;
+    font-size: 24px;
+    font-weight: 800;
+    padding: 0px;
+}}
+QLabel#SectionMarker {{
+    color: {accent_hover};
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.6px;
+}}
+QLabel#Eyebrow {{
+    color: #77748A;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+}}
+QLabel#HomeTitle {{
+    background-color: transparent;
+    color: #FFFFFF;
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+}}
+QLabel#HomeHint {{
+    background: transparent;
+    border: none;
+    color: #77748A;
+    font-size: 11px;
+    font-weight: 600;
+}}
+QFrame#TrackCard {{
+    background-color: {bg_surface};
+    border: 1px solid {border};
     border-radius: 12px;
+}}
+QFrame#TrackCard:hover {{
+    background-color: {bg_elevated};
+    border-color: {accent};
+}}
+QLabel#TrackCardTitle {{
+    background: transparent;
+    border: none;
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 800;
+}}
+QLabel#TrackCardMeta {{
+    background: transparent;
+    border: none;
+    color: #77748A;
+    font-size: 10px;
+    font-weight: 600;
+}}
+QLabel#StatPill {{
+    background-color: {accent_soft};
+    border: 1px solid {accent_border};
+    color: {accent_fg};
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: 800;
+}}
+QLabel#PenCaption {{
+    color: #77748A;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
 }}
 QFrame#ProfileCard {{
     background-color: {bg_surface};
@@ -351,7 +507,7 @@ QPushButton {{
     background-color: {bg_surface};
     color: #F4F4F5;
     border: 1px solid {border};
-    border-radius: 8px;
+    border-radius: 10px;
     padding: 6px 12px;
     font-weight: 600;
 }}
@@ -364,6 +520,20 @@ QPushButton:disabled {{
     background-color: {bg_base};
     color: #636370;
     border-color: {border};
+}}
+QPushButton#CleanLyricsBtn {{
+    background-color: {bg_elevated};
+    border: 1px solid {accent_border};
+    color: {accent_hover};
+    border-radius: 6px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: 700;
+}}
+QPushButton#CleanLyricsBtn:hover {{
+    background-color: {accent_soft};
+    border-color: {accent};
+    color: #FFFFFF;
 }}
 QPushButton#PrimaryBtn {{
             background-color: {accent};
@@ -863,147 +1033,348 @@ class RatingRingWidget(QWidget):
 
 
 class LyricRatingDialog(QDialog):
-    """Interactive Scorecard modal with animated gauge, category bars, and click-to-jump line highlights."""
+    """Interactive Scorecard modal with animated gauge, near-rhyme card, and click-to-jump highlights."""
+
     def __init__(self, parent, rating_data: dict, on_jump_line_callback):
         super().__init__(parent)
         self.data = rating_data
         self.on_jump_line = on_jump_line_callback
-        self.setWindowTitle("nocturne | pen meter results")
+        self._bar_anims = []
+        self.setWindowTitle("nocturne | pen meter scorecard")
         self.setWindowIcon(get_nocturne_app_icon())
-        self.resize(640, 660)
+        self.resize(780, 690)
+        self.setMinimumSize(700, 620)
         self.build_ui()
 
+    @staticmethod
+    def _vibe_line(score: int) -> str:
+        if score >= 85:
+            return '🔥 Elite pen. The booth is waiting.'
+        if score >= 72:
+            return '⚡ Sharp and confident. Keep the pressure on.'
+        if score >= 55:
+            return '🎧 Solid pocket. Polish the edges and level up.'
+        return '🌱 Raw draft energy. Build the next bar.'
+
+    def _make_stat_chip(self, icon: str, value, label: str, color: str, t: dict) -> QFrame:
+        chip = QFrame()
+        chip.setObjectName('StatChip')
+        chip.setStyleSheet(f'''
+            QFrame#StatChip {{
+                background-color: {t['bg_base']};
+                border: 1px solid {t['border']};
+                border-radius: 8px;
+            }}
+            QLabel {{
+                background: transparent;
+                border: none;
+            }}
+        ''')
+        lay = QVBoxLayout(chip)
+        lay.setContentsMargins(8, 4, 8, 4)
+        lay.setSpacing(0)
+        val = QLabel(f'{icon} {value}')
+        val.setStyleSheet(f'color: {color}; font-size: 13px; font-weight: 800;')
+        cap = QLabel(label.upper())
+        cap.setStyleSheet('color: #A1A1AA; font-size: 8px; font-weight: 700; letter-spacing: 0.6px;')
+        lay.addWidget(val)
+        lay.addWidget(cap)
+        chip.setMinimumWidth(72)
+        return chip
+
     def build_ui(self):
+        theme_id = getattr(self.parent(), 'studio_settings', {}).get('theme', 'purple')
+        t = get_theme_palette(theme_id)
+        self.setStyleSheet(f"QDialog {{ background-color: {t['bg_base']}; }}")
+
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(14)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
 
         hero = QFrame()
-        hero.setObjectName("PanelCard")
+        hero.setObjectName('RatingHero')
+        hero.setStyleSheet(f'''
+            QFrame#RatingHero {{
+                background: qlineargradient(x1: 0, y1: 0, x2: 1, y2: 1,
+                    stop: 0 {t['bg_surface']}, stop: 1 {t['accent_soft']});
+                border: 1px solid {self.data['color']};
+                border-radius: 12px;
+            }}
+            QLabel {{
+                background: transparent;
+                border: none;
+            }}
+        ''')
         hero_lay = QHBoxLayout(hero)
         hero_lay.setContentsMargins(18, 14, 18, 14)
         hero_lay.setSpacing(18)
 
-        self.gauge = RatingRingWidget(size=108)
-        self.gauge.set_score(self.data["overall"], self.data["color"], animate=True)
+        self.gauge = RatingRingWidget(size=112)
+        self.gauge.set_score(self.data['overall'], self.data['color'], animate=True)
         hero_lay.addWidget(self.gauge)
 
         meta_col = QVBoxLayout()
-        meta_col.setSpacing(6)
-        tier_lbl = QLabel(self.data["tier"])
+        meta_col.setSpacing(5)
+
+        tier_lbl = QLabel(self.data['tier'])
         tier_lbl.setTextFormat(Qt.PlainText)
-        tier_lbl.setStyleSheet(f"color: {self.data['color']}; font-size: 18px; font-weight: 800; letter-spacing: 0.5px;")
+        tier_lbl.setStyleSheet(
+            f"color: {self.data['color']}; font-size: 18px; font-weight: 800; letter-spacing: 0.5px;"
+        )
         meta_col.addWidget(tier_lbl)
 
-        m = self.data["metrics"]
-        stats_line = QLabel(
-            f"{m['bars']} Bars  •  {m['words']} Words  •  {m['multie_chains']} Internal Rhymes"
-        )
-        stats_line.setTextFormat(Qt.PlainText)
-        stats_line.setStyleSheet("color: #E4E4E7; font-size: 12px; font-weight: 600;")
-        meta_col.addWidget(stats_line)
+        vibe = QLabel(self._vibe_line(self.data['overall']))
+        vibe.setTextFormat(Qt.PlainText)
+        vibe.setStyleSheet('color: #E4E4E7; font-size: 11px; font-weight: 600;')
+        meta_col.addWidget(vibe)
 
-        sub_note = QLabel("Technical score: Rhyme Density, Cadence Pocket, Song Structure & Vocabulary.")
-        sub_note.setWordWrap(True)
-        sub_note.setStyleSheet("color: #A1A1AA; font-size: 11px;")
-        meta_col.addWidget(sub_note)
+        m = self.data['metrics']
+        near = self.data.get('near') or {}
+        chip_row = QHBoxLayout()
+        chip_row.setSpacing(6)
+        chip_specs = [
+            ('🎤', m['bars'], 'Bars', t['accent']),
+            ('📝', m['words'], 'Words', '#38BDF8'),
+            ('🔗', m['multie_chains'], 'Internal', '#34D399'),
+            ('✨', m.get('near_rhymes', near.get('count', 0)), 'Near', '#F472B6'),
+        ]
+        for icon, value, label, color in chip_specs:
+            chip_row.addWidget(self._make_stat_chip(icon, value, label, color, t))
+        meta_col.addLayout(chip_row)
         hero_lay.addLayout(meta_col, 1)
-
         layout.addWidget(hero)
 
-        layout.addWidget(QLabel("TECHNICAL BREAKDOWN", objectName="SectionHeader"))
+        mid = QHBoxLayout()
+        mid.setSpacing(12)
+
+        left_col = QVBoxLayout()
+        left_col.setSpacing(6)
+        left_hdr = QLabel('TECHNICAL BREAKDOWN', objectName='SectionHeader')
+        left_hdr.setFixedHeight(16)
+        left_col.addWidget(left_hdr)
+
         bars_card = QFrame()
-        bars_card.setObjectName("PanelCard")
+        bars_card.setObjectName('PanelCard')
+        bars_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         bars_grid = QGridLayout(bars_card)
         bars_grid.setContentsMargins(14, 12, 14, 12)
-        bars_grid.setSpacing(10)
+        bars_grid.setSpacing(9)
 
-        theme_id = getattr(self.parent(), "studio_settings", {}).get("theme", "purple")
-        t = get_theme_palette(theme_id)
-
-        bd = self.data["breakdown"]
+        bd = self.data['breakdown']
         categories = [
-            ("🔥 Rhyme Density (40%)", bd["multies"], t["accent"]),
-            ("🌊 Flow & Cadence Pocket (27%)", bd["flow"], "#38BDF8"),
-            ("🏗 Song Structure & Sections (20%)", bd["structure"], "#34D399"),
-            ("🧠 Vocabulary & Bilingual Mix (13%)", bd["vocab"], "#FBBF24"),
+            ('🔥 Rhyme Density (40%)', bd['multies'], t['accent']),
+            ('🌊 Flow & Cadence (27%)', bd['flow'], '#38BDF8'),
+            ('🏗 Structure (20%)', bd['structure'], '#34D399'),
+            ('🧠 Vocabulary (13%)', bd['vocab'], '#FBBF24'),
         ]
         for row_idx, (label_txt, val, col_hex) in enumerate(categories):
             lbl = QLabel(label_txt)
-            lbl.setStyleSheet("color: #F4F4F5; font-size: 12px; font-weight: 600;")
+            lbl.setStyleSheet('color: #F4F4F5; font-size: 11px; font-weight: 600;')
+
             pbar = QProgressBar()
             pbar.setRange(0, 100)
-            pbar.setValue(val)
+            pbar.setValue(0)
             pbar.setTextVisible(False)
             pbar.setFixedHeight(8)
-            pbar.setStyleSheet(f"""
-                QProgressBar {{ background-color: {t["bg_base"]}; border: 1px solid {t["border"]}; border-radius: 4px; }}
-                QProgressBar::chunk {{ background-color: {col_hex}; border-radius: 3px; }}
-            """)
-            pct = QLabel(f"{val}%")
-            pct.setFixedWidth(42)
+            pbar.setStyleSheet(f'''
+                QProgressBar {{
+                    background-color: {t['bg_base']};
+                    border: 1px solid {t['border']};
+                    border-radius: 4px;
+                }}
+                QProgressBar::chunk {{
+                    background-color: {col_hex};
+                    border-radius: 3px;
+                }}
+            ''')
+
+            anim = QPropertyAnimation(pbar, b'value', self)
+            anim.setDuration(650 + row_idx * 90)
+            anim.setStartValue(0)
+            anim.setEndValue(val)
+            anim.setEasingCurve(QEasingCurve.OutCubic)
+            self._bar_anims.append(anim)
+            anim.finished.connect(lambda p=pbar, v=val: p.setValue(v))
+            anim.start()
+
+            pct = QLabel(f'{val}%')
+            pct.setFixedWidth(40)
             pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            pct.setStyleSheet(f"color: {col_hex}; font-family: 'Consolas'; font-weight: 700; font-size: 12px;")
+            pct.setStyleSheet(
+                f"color: {col_hex}; font-family: 'Consolas'; font-weight: 700; font-size: 11px;"
+            )
 
             bars_grid.addWidget(lbl, row_idx, 0)
             bars_grid.addWidget(pbar, row_idx, 1)
             bars_grid.addWidget(pct, row_idx, 2)
 
-        layout.addWidget(bars_card)
+        left_col.addWidget(bars_card)
+        mid.addLayout(left_col, 3)
 
-        layout.addWidget(QLabel("DETECTED HIGHLIGHTS (CLICK ANY LINE TO JUMP IN EDITOR)", objectName="SectionHeader"))
-        self.hl_list = QListWidget()
-        self.hl_list.setMinimumHeight(115)
-        self.hl_list.setMaximumHeight(145)
-        self.hl_list.setStyleSheet(f"""
+        right_col = QVBoxLayout()
+        right_col.setSpacing(6)
+        right_hdr = QLabel('✨ NEAR RHYME SPICE', objectName='SectionHeader')
+        right_hdr.setFixedHeight(16)
+        right_col.addWidget(right_hdr)
+
+        near_card = QFrame()
+        near_card.setObjectName('PanelCard')
+        near_card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        near_lay = QVBoxLayout(near_card)
+        near_lay.setContentsMargins(12, 10, 12, 8)
+        near_lay.setSpacing(5)
+
+        near_top = QHBoxLayout()
+        near_top.setSpacing(10)
+        near_count = near.get('count', m.get('near_rhymes', 0))
+        near_avg = near.get('avg_confidence', m.get('near_avg', 0))
+        near_gauge = RatingRingWidget(size=74)
+        near_gauge.set_score(near_avg, '#F472B6', animate=True)
+        near_top.addWidget(near_gauge)
+
+        near_meta = QVBoxLayout()
+        near_meta.setSpacing(1)
+        near_count_lbl = QLabel(f"{near_count} near rhyme{'s' if near_count != 1 else ''}")
+        near_count_lbl.setStyleSheet('color: #F9A8D4; font-size: 13px; font-weight: 800;')
+        near_meta.addWidget(near_count_lbl)
+        avg_txt = f'{near_avg}% avg confidence' if near_count else 'no slant pairs yet'
+        near_avg_lbl = QLabel(avg_txt)
+        near_avg_lbl.setStyleSheet('color: #A1A1AA; font-size: 10px;')
+        near_meta.addWidget(near_avg_lbl)
+        cats = near.get('categories') or {}
+        cat_txt = ' · '.join(f'{name} {count}' for name, count in sorted(cats.items()))
+        near_cats_lbl = QLabel(cat_txt or 'Try a slant like enemies ↔ friendly')
+        near_cats_lbl.setWordWrap(True)
+        near_cats_lbl.setStyleSheet('color: #71717A; font-size: 9px;')
+        near_meta.addWidget(near_cats_lbl)
+        near_top.addLayout(near_meta, 1)
+        near_lay.addLayout(near_top)
+
+        self.near_list = QListWidget()
+        self.near_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.near_list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.near_list.setStyleSheet(f'''
+            QListWidget {{
+                background-color: {t['bg_base']};
+                border: 1px solid {t['border']};
+                border-radius: 7px;
+                padding: 2px;
+            }}
+            QListWidget::item {{
+                color: #F4F4F5;
+                padding: 4px 6px;
+                border-radius: 5px;
+                font-size: 10px;
+            }}
+            QListWidget::item:hover {{
+                background-color: {t['accent_soft']};
+                color: #FFFFFF;
+            }}
             QListWidget::item:selected {{
-                background-color: {t["accent"]};
-                color: {t["accent_fg"]};
+                background-color: {t['accent']};
+                color: {t['accent_fg']};
+            }}
+        ''')
+        pairs = near.get('pairs') or []
+        if pairs:
+            show = min(3, len(pairs))
+            self.near_list.setFixedHeight(show * 24 + 4)
+            for p in pairs[:show]:
+                item = QListWidgetItem(
+                    f"✨ {p['word']} ↔ {p['partner']}   ·   {p['confidence']}%"
+                )
+                item.setData(Qt.UserRole, p['line'])
+                item.setToolTip(
+                    f"L{p['line'] + 1:02d} ↔ L{p.get('partner_line', p['line']) + 1:02d} · {p['category']}"
+                )
+                self.near_list.addItem(item)
+        else:
+            self.near_list.setFixedHeight(26)
+            empty = QListWidgetItem('No near pairs — add a slant to unlock this card')
+            empty.setFlags(Qt.NoItemFlags)
+            self.near_list.addItem(empty)
+        self.near_list.itemClicked.connect(self.on_near_clicked)
+        near_lay.addWidget(self.near_list)
+        right_col.addWidget(near_card)
+        mid.addLayout(right_col, 2)
+
+        layout.addLayout(mid)
+
+        hl_hdr = QLabel('DETECTED HIGHLIGHTS · CLICK TO JUMP', objectName='SectionHeader')
+        hl_hdr.setFixedHeight(16)
+        layout.addWidget(hl_hdr)
+        self.hl_list = QListWidget()
+        self.hl_list.setMinimumHeight(88)
+        self.hl_list.setMaximumHeight(118)
+        self.hl_list.setWordWrap(True)
+        self.hl_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.hl_list.setStyleSheet(f'''
+            QListWidget {{
+                background-color: {t['bg_surface']};
+                border: 1px solid {t['border']};
+                border-radius: 8px;
+                padding: 4px;
+            }}
+            QListWidget::item {{
+                padding: 5px 7px;
+                border-bottom: 1px solid {t['border']};
+            }}
+            QListWidget::item:hover {{
+                background-color: {t['accent_soft']};
+            }}
+            QListWidget::item:selected {{
+                background-color: {t['accent']};
+                color: {t['accent_fg']};
                 font-weight: 700;
             }}
-        """)
-        if self.data["highlights"]:
-            for h in self.data["highlights"]:
+        ''')
+        if self.data['highlights']:
+            for h in self.data['highlights']:
                 item = QListWidgetItem(f"{h['badge']}   —   {h['detail']}")
-                item.setData(Qt.UserRole, h["line"])
+                item.setData(Qt.UserRole, h['line'])
                 self.hl_list.addItem(item)
         else:
-            self.hl_list.addItem(QListWidgetItem("No multi-syllabic chains or double entendres flagged yet."))
+            self.hl_list.addItem(QListWidgetItem(
+                'No internal rhyme chains flagged yet — check the near-rhyme card for slant spice.'
+            ))
         self.hl_list.itemClicked.connect(self.on_highlight_clicked)
         layout.addWidget(self.hl_list)
 
-        layout.addWidget(QLabel("STUDIO PEN COACH FEEDBACK", objectName="SectionHeader"))
+        tips_hdr = QLabel('PEN COACH FEEDBACK', objectName='SectionHeader')
+        tips_hdr.setFixedHeight(16)
+        layout.addWidget(tips_hdr)
         tips_box = QPlainTextEdit()
         tips_box.setReadOnly(True)
-        tips_box.setMinimumHeight(80)
-        tips_box.setMaximumHeight(100)
-        tips_box.setStyleSheet(f"""
+        tips_box.setMinimumHeight(64)
+        tips_box.setMaximumHeight(86)
+        tips_box.setStyleSheet(f'''
             QPlainTextEdit {{
-                background-color: {t["bg_surface"]};
-                border: 1px solid {t["accent_border"]};
+                background-color: {t['bg_surface']};
+                border: 1px solid {t['accent_border']};
                 border-radius: 6px;
                 color: #F4F4F5;
                 font-size: 12px;
                 padding: 8px;
             }}
-        """)
-        tips_box.setPlainText("\n".join(f"• {tip}" for tip in self.data["tips"]))
+        ''')
+        tips_box.setPlainText('\n'.join(f'• {tip}' for tip in self.data['tips']))
         layout.addWidget(tips_box)
 
-        btn_close = QPushButton("Back to Lyric Canvas")
-        btn_close.setObjectName("PrimaryBtn")
-        btn_close.setStyleSheet(f"""
+        btn_close = QPushButton('🎙 Back to Lyric Canvas')
+        btn_close.setObjectName('PrimaryBtn')
+        btn_close.setStyleSheet(f'''
             QPushButton {{
-                background-color: {t["accent"]};
-                border: 1px solid {t["accent_hover"]};
-                color: {t["accent_fg"]};
+                background-color: {t['accent']};
+                border: 1px solid {t['accent_hover']};
+                color: {t['accent_fg']};
                 font-weight: 700;
+                padding: 7px 14px;
             }}
             QPushButton:hover {{
-                background-color: {t["accent_hover"]};
-                color: {t["accent_fg"]};
+                background-color: {t['accent_hover']};
+                color: {t['accent_fg']};
             }}
-        """)
+        ''')
         btn_close.clicked.connect(self.accept)
         layout.addWidget(btn_close, alignment=Qt.AlignRight)
 
@@ -1011,6 +1382,316 @@ class LyricRatingDialog(QDialog):
         line_num = item.data(Qt.UserRole)
         if isinstance(line_num, int):
             self.on_jump_line(line_num)
+
+    def on_near_clicked(self, item: QListWidgetItem):
+        line_num = item.data(Qt.UserRole)
+        if isinstance(line_num, int):
+            self.on_jump_line(line_num)
+
+
+class LyricCleanupDialog(QDialog):
+    """Preview-first formatter for messy lyric drafts."""
+
+    def __init__(self, parent, text: str, theme_id: str = "purple"):
+        super().__init__(parent)
+        self.original_text = text
+        self.cleaned_text = text
+        self.setWindowTitle("Clean Up Lyrics // Nocturne")
+        self.setWindowIcon(get_nocturne_app_icon())
+        self.resize(900, 700)
+        self.setMinimumSize(740, 580)
+        self._build_ui(theme_id)
+        self._refresh_preview()
+
+    @staticmethod
+    def _plural(n: int, singular: str, plural: str | None = None) -> str:
+        word = singular if n == 1 else (plural or f"{singular}s")
+        return f"{n} {word}"
+
+    @staticmethod
+    def _line_count(text: str) -> int:
+        return len(text.splitlines()) if text else 0
+
+    def _build_ui(self, theme_id: str):
+        t = get_theme_palette(theme_id)
+        self.setStyleSheet(f"""
+            QDialog {{
+                background-color: {t["bg_base"]};
+            }}
+            QLabel#SectionHeader {{
+                background: transparent;
+            }}
+            QLabel#CleanupTitle {{
+                color: #F4F4F5;
+                font-size: 20px;
+                font-weight: 900;
+                background: transparent;
+            }}
+            QLabel#CleanupSubtitle {{
+                color: #A1A1AA;
+                font-size: 11px;
+                background: transparent;
+            }}
+            QFrame#CleanupHero {{
+                background-color: {t["bg_surface"]};
+                border: 1px solid {t["accent_border"]};
+                border-radius: 12px;
+            }}
+            QFrame#CleanupOptions {{
+                background-color: {t["bg_surface"]};
+                border: 1px solid {t["border"]};
+                border-radius: 10px;
+            }}
+            QLabel#CleanupSummary {{
+                color: {t["accent_hover"]};
+                font-size: 12px;
+                font-weight: 800;
+                background: transparent;
+            }}
+            QLabel#CleanupDetail {{
+                color: #A1A1AA;
+                font-size: 11px;
+                background: transparent;
+            }}
+            QLabel#CleanupPreviewHeader {{
+                color: #A1A1AA;
+                font-size: 10px;
+                font-weight: 800;
+                letter-spacing: 0.6px;
+                background: transparent;
+            }}
+            QLabel#CleanupNewHeader {{
+                color: {t["accent_hover"]};
+                font-size: 10px;
+                font-weight: 800;
+                letter-spacing: 0.6px;
+                background: transparent;
+            }}
+            QLabel#CleanupLineCount {{
+                color: #71717A;
+                font-size: 10px;
+                background: transparent;
+            }}
+            QCheckBox {{
+                color: #D4D4D8;
+                font-size: 11px;
+                spacing: 7px;
+                background: transparent;
+            }}
+            QCheckBox::indicator {{
+                width: 14px;
+                height: 14px;
+                border: 1px solid {t["border"]};
+                border-radius: 3px;
+                background-color: {t["bg_base"]};
+            }}
+            QCheckBox::indicator:checked {{
+                background-color: {t["accent"]};
+                border-color: {t["accent_hover"]};
+            }}
+            QPlainTextEdit#CleanupPreview {{
+                background-color: {t["bg_base"]};
+                border: 1px solid {t["border"]};
+                border-radius: 8px;
+                color: #E4E4E7;
+                padding: 8px;
+                selection-background-color: {t["accent"]};
+                selection-color: #FFFFFF;
+            }}
+            QPushButton {{
+                border-radius: 7px;
+                padding: 6px 14px;
+                font-size: 11px;
+                font-weight: 700;
+            }}
+        """)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 14)
+        layout.setSpacing(10)
+
+        hero = QFrame()
+        hero.setObjectName("CleanupHero")
+        hero_layout = QHBoxLayout(hero)
+        hero_layout.setContentsMargins(16, 12, 16, 12)
+        hero_layout.setSpacing(10)
+
+        title_col = QVBoxLayout()
+        title_col.setSpacing(3)
+        title = QLabel("🧹 Clean Up Lyrics")
+        title.setObjectName("CleanupTitle")
+        subtitle = QLabel("Fix capitals, punctuation & song structure — preview everything before it touches your draft.")
+        subtitle.setObjectName("CleanupSubtitle")
+        subtitle.setWordWrap(True)
+        title_col.addWidget(title)
+        title_col.addWidget(subtitle)
+        hero_layout.addLayout(title_col, 1)
+
+        self.summary_lbl = QLabel("READY")
+        self.summary_lbl.setObjectName("CleanupSummary")
+        self.summary_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        hero_layout.addWidget(self.summary_lbl)
+
+        layout.addWidget(hero)
+
+        options = QFrame()
+        options.setObjectName("CleanupOptions")
+        options_layout = QVBoxLayout(options)
+        options_layout.setContentsMargins(14, 10, 14, 12)
+        options_layout.setSpacing(7)
+
+        options_title = QLabel("CLEAN-UP RULES", objectName="SectionHeader")
+        options_title.setFixedHeight(16)
+        options_layout.addWidget(options_title)
+
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(6)
+
+        self.cb_capitalize = QCheckBox("Capitalize line starts")
+        self.cb_capitalize.setChecked(True)
+        self.cb_capitalize.setToolTip("Capitalizes the first letter of each lyric line; the rest of the word stays untouched.")
+        self.cb_punctuation = QCheckBox("Remove commas and full stops")
+        self.cb_punctuation.setChecked(True)
+        self.cb_punctuation.setToolTip("Keeps apostrophes, question marks and exclamation marks.")
+        self.cb_structure = QCheckBox("Add / tidy song structure")
+        self.cb_structure.setChecked(True)
+        self.cb_structure.setToolTip("Adds [Verse] / [Chorus] headings when none exist, and tidies simple bare headers.")
+        self.cb_spacing = QCheckBox("Tidy spacing and blank lines")
+        self.cb_spacing.setChecked(True)
+        self.cb_spacing.setToolTip("Collapses extra blank lines and removes stray spaces.")
+
+        grid.addWidget(self.cb_capitalize, 0, 0)
+        grid.addWidget(self.cb_punctuation, 0, 1)
+        grid.addWidget(self.cb_structure, 1, 0)
+        grid.addWidget(self.cb_spacing, 1, 1)
+        options_layout.addLayout(grid)
+        layout.addWidget(options)
+
+        for cb in (self.cb_capitalize, self.cb_punctuation, self.cb_structure, self.cb_spacing):
+            cb.toggled.connect(self._refresh_preview)
+
+        preview_row = QHBoxLayout()
+        preview_row.setSpacing(10)
+
+        preview_row.addLayout(self._make_preview_column(
+            "ORIGINAL", self.original_text, is_cleaned=False
+        ), 1)
+        preview_row.addLayout(self._make_preview_column(
+            "CLEANED PREVIEW", self.original_text, is_cleaned=True
+        ), 1)
+        layout.addLayout(preview_row, 1)
+
+        footer = QHBoxLayout()
+        footer.setSpacing(8)
+
+        self.detail_lbl = QLabel("")
+        self.detail_lbl.setObjectName("CleanupDetail")
+        self.detail_lbl.setWordWrap(True)
+        footer.addWidget(self.detail_lbl, 1)
+
+        btn_cancel = QPushButton("Cancel")
+        btn_cancel.setCursor(Qt.PointingHandCursor)
+        btn_cancel.clicked.connect(self.reject)
+        footer.addWidget(btn_cancel)
+
+        self.btn_apply = QPushButton("✨ Apply Cleanup")
+        self.btn_apply.setObjectName("PrimaryBtn")
+        self.btn_apply.setCursor(Qt.PointingHandCursor)
+        self.btn_apply.setToolTip("Apply as one undoable edit. Press Ctrl+Z in the editor to revert.")
+        self.btn_apply.setDefault(True)
+        self.btn_apply.clicked.connect(self.accept)
+        footer.addWidget(self.btn_apply)
+
+        layout.addLayout(footer)
+
+    def _make_preview_column(self, title: str, text: str, is_cleaned: bool) -> QVBoxLayout:
+        col = QVBoxLayout()
+        col.setSpacing(4)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(2, 0, 2, 0)
+        title_lbl = QLabel(title)
+        title_lbl.setObjectName("CleanupNewHeader" if is_cleaned else "CleanupPreviewHeader")
+        header.addWidget(title_lbl)
+        header.addStretch()
+
+        count_lbl = QLabel(f"{self._line_count(text)} LINES")
+        count_lbl.setObjectName("CleanupLineCount")
+        header.addWidget(count_lbl)
+        col.addLayout(header)
+
+        view = QPlainTextEdit()
+        view.setObjectName("CleanupPreview")
+        view.setReadOnly(True)
+        view.setLineWrapMode(QPlainTextEdit.WidgetWidth)
+        view.setFont(safe_qfont("Consolas", 10))
+        view.setPlaceholderText("Your lyrics will appear here…")
+        view.setPlainText(text)
+        col.addWidget(view, 1)
+
+        if is_cleaned:
+            self.preview_view = view
+            self.preview_count_lbl = count_lbl
+        else:
+            self.original_view = view
+        return col
+
+    def _refresh_preview(self):
+        any_rules = any((
+            self.cb_capitalize.isChecked(),
+            self.cb_punctuation.isChecked(),
+            self.cb_structure.isChecked(),
+            self.cb_spacing.isChecked(),
+        ))
+        if not any_rules:
+            self.cleaned_text = self.original_text
+            self.preview_view.setPlainText(self.cleaned_text)
+            self.preview_count_lbl.setText(f"{self._line_count(self.cleaned_text)} LINES")
+            self.summary_lbl.setText("No rules selected")
+            self.detail_lbl.setText("Tick a cleanup rule above to preview the changes.")
+            self.btn_apply.setEnabled(False)
+            return
+
+        result = clean_up_lyrics(
+            self.original_text,
+            capitalize_lines=self.cb_capitalize.isChecked(),
+            remove_punctuation=self.cb_punctuation.isChecked(),
+            add_song_structure=self.cb_structure.isChecked(),
+            tidy_spacing=self.cb_spacing.isChecked(),
+        )
+        self.cleaned_text = result["text"]
+        stats = result["stats"]
+        self.preview_view.setPlainText(self.cleaned_text)
+        self.preview_count_lbl.setText(f"{self._line_count(self.cleaned_text)} LINES")
+
+        parts = []
+        if stats["capitalized"]:
+            parts.append(self._plural(stats["capitalized"], "line start"))
+        if stats["punctuation_removed"]:
+            parts.append(self._plural(stats["punctuation_removed"], "punctuation mark"))
+        if stats["sections_added"]:
+            parts.append(self._plural(stats["sections_added"], "section header"))
+        if stats["headers_normalized"]:
+            parts.append(self._plural(stats["headers_normalized"], "header tidied"))
+        if stats["blank_lines_removed"]:
+            parts.append(self._plural(stats["blank_lines_removed"], "blank line"))
+
+        if result["changed"] and not self.cleaned_text.strip():
+            self.summary_lbl.setText("Nothing left to apply")
+            self.detail_lbl.setText("This draft was only punctuation or spacing.")
+            self.btn_apply.setEnabled(False)
+        elif result["changed"]:
+            fixes = stats["total"]
+            fix_word = "fix" if fixes == 1 else "fixes"
+            self.summary_lbl.setText(f"✨ {fixes} {fix_word} ready" if fixes else "✨ Ready to apply")
+            self.detail_lbl.setText(" · ".join(parts) if parts else "Formatting and spacing will be normalised.")
+            self.btn_apply.setEnabled(True)
+        else:
+            self.summary_lbl.setText("Nothing to fix ✨")
+            self.detail_lbl.setText("No changes needed with these rules.")
+            self.btn_apply.setEnabled(False)
 
 
 # =====================================================================
@@ -3428,6 +4109,7 @@ class LyricEditor(QPlainTextEdit):
         self.document().setDefaultFont(font)
         self.setLineWrapMode(QPlainTextEdit.WidgetWidth if word_wrap else QPlainTextEdit.NoWrap)
 
+        self._style_structure_popup()
         self.analysis_timer.setInterval(self.cfg.get("debounce_ms", 200))
         self.gutter.setVisible(self.cfg.get("show_gutter", True))
         self.update_gutter_width(0)
@@ -3438,6 +4120,25 @@ class LyricEditor(QPlainTextEdit):
     def set_editor_font_size(self, size: int):
         self.cfg["font_size"] = max(11, int(size))
         self.apply_settings(self.cfg)
+
+    def replace_all_text(self, text: str):
+        """Swap the whole lyric body as one undoable edit."""
+        self.analysis_timer.stop()
+        self._cached_static_selections = []
+        self._cached_search_selections = []
+        self.setExtraSelections([])
+
+        cursor = self.textCursor()
+        cursor.beginEditBlock()
+        cursor.select(QTextCursor.Document)
+        cursor.insertText(text)
+        cursor.endEditBlock()
+
+        cursor.setPosition(0)
+        self.setTextCursor(cursor)
+        self.ensureCursorVisible()
+        self.analysis_timer.stop()
+        self.run_analysis()
 
     def set_search_spans(self, spans: list[tuple[int, int]]):
         self.search_spans = spans
@@ -3920,6 +4621,36 @@ class LyricEditor(QPlainTextEdit):
         "[Ad-libs]",
     ]
 
+    def _style_structure_popup(self):
+        if not hasattr(self, "_structure_popup"):
+            return
+        t = get_theme_palette(self.cfg.get("theme", "purple"))
+        self._structure_popup.setStyleSheet(f"""
+            QListWidget {{
+                background-color: {t["bg_elevated"]};
+                border: 1px solid {t["accent"]};
+                border-radius: 8px;
+                padding: 4px;
+                outline: none;
+            }}
+            QListWidget::item {{
+                color: {t["accent_hover"]};
+                background-color: transparent;
+                font-size: 12px;
+                font-weight: 700;
+                padding: 5px 10px;
+                border-radius: 5px;
+            }}
+            QListWidget::item:hover {{
+                background-color: {t["bg_surface"]};
+                color: #FFFFFF;
+            }}
+            QListWidget::item:selected {{
+                background-color: {t["accent_soft"]};
+                color: #FFFFFF;
+            }}
+        """)
+
     def _init_structure_popup(self):
         self._structure_trigger_pos = None
         self._structure_popup = QListWidget(self)
@@ -3928,30 +4659,7 @@ class LyricEditor(QPlainTextEdit):
         self._structure_popup.setMaximumHeight(210)
         self._structure_popup.setFixedWidth(185)
         self._structure_popup.setVisible(False)
-        self._structure_popup.setStyleSheet("""
-            QListWidget {
-                background-color: {t["bg_base"]};
-                border: 1px solid {t["accent"]};
-                border-radius: 8px;
-                padding: 4px;
-                outline: none;
-            }
-            QListWidget::item {
-                color: {t["accent"]};
-                font-size: 12px;
-                font-weight: 700;
-                padding: 5px 10px;
-                border-radius: 5px;
-            }
-            QListWidget::item:hover {
-                background-color: {t["accent_hover"]};
-                color: #FFFFFF;
-            }
-            QListWidget::item:selected {
-                background-color: {t["accent_soft"]};
-                color: #FFFFFF;
-            }
-        """)
+        self._style_structure_popup()
         self._structure_popup.itemClicked.connect(self._insert_selected_structure)
 
     def _open_structure_popup(self, trigger_pos: int):
@@ -4121,6 +4829,8 @@ class FullVaultWindow(QDialog):
         self.active_list = QListWidget()
         self.active_list.currentItemChanged.connect(self.on_active_selected)
         self.active_list.itemDoubleClicked.connect(self.open_selected_active)
+        self.active_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.active_list.customContextMenuRequested.connect(self._show_active_context_menu)
         a_split.addWidget(self.active_list)
 
         a_preview_box = QFrame()
@@ -4171,6 +4881,9 @@ class FullVaultWindow(QDialog):
 
         self.bin_list = QListWidget()
         self.bin_list.currentItemChanged.connect(self.on_bin_selected)
+        self.bin_list.itemDoubleClicked.connect(lambda _item: self.restore_selected_from_bin())
+        self.bin_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.bin_list.customContextMenuRequested.connect(self._show_bin_context_menu)
         b_split.addWidget(self.bin_list)
 
         b_preview_box = QFrame()
@@ -4219,6 +4932,7 @@ class FullVaultWindow(QDialog):
 
     def _scan_folder(self, folder: str, query: str) -> list[dict]:
         os.makedirs(folder, exist_ok=True)
+        profile_root = os.path.dirname(self.vault_dir)
         items = []
         for fname in os.listdir(folder):
             if not fname.endswith(".json"):
@@ -4234,8 +4948,7 @@ class FullVaultWindow(QDialog):
 
             data = {}
             try:
-                with open(fpath, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                data = read_encrypted_profile_json(fpath, profile_root, default={}) or {}
             except Exception:
                 pass
 
@@ -4428,6 +5141,144 @@ class FullVaultWindow(QDialog):
                         pass
             self.refresh_all()
             self.on_vault_changed()
+
+    def _build_vault_context_menu(self) -> QMenu:
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu {
+                background-color: #13131C;
+                border: 1px solid #3B2864;
+                border-radius: 8px;
+                padding: 5px;
+            }
+            QMenu::item {
+                color: #F4F4F5;
+                font-size: 12px;
+                font-weight: 600;
+                padding: 6px 22px 6px 12px;
+                border-radius: 5px;
+            }
+            QMenu::item:selected {
+                background-color: #433A70;
+                color: #FFFFFF;
+            }
+            QMenu::separator {
+                height: 1px;
+                background-color: #272732;
+                margin: 4px 8px;
+            }
+        """)
+        return menu
+
+    def _run_parent_vault_action(self, method_name: str, *args, refresh_after: bool = False):
+        main_win = self.parent()
+        if main_win is not None and hasattr(main_win, method_name):
+            getattr(main_win, method_name)(*args)
+        if refresh_after:
+            self.refresh_all()
+
+    def _show_active_context_menu(self, pos):
+        item = self.active_list.itemAt(pos)
+        if item:
+            self.active_list.setCurrentItem(item)
+
+        menu = self._build_vault_context_menu()
+        if item:
+            entry = item.data(Qt.UserRole) or {}
+            safe_name = entry.get("safe_name", "")
+
+            act_open = QAction("⚡ Open in Lyric Editor", self)
+            act_open.triggered.connect(self.open_selected_active)
+            menu.addAction(act_open)
+
+            act_export = QAction("Export as PDF...", self)
+            act_export.triggered.connect(lambda: self._run_parent_vault_action("export_vault_track_pdf", safe_name))
+            menu.addAction(act_export)
+
+            menu.addSeparator()
+
+            act_rename = QAction("Rename...", self)
+            act_rename.triggered.connect(
+                lambda: self._run_parent_vault_action("rename_vault_track", safe_name, refresh_after=True)
+            )
+            menu.addAction(act_rename)
+
+            act_dup = QAction("Duplicate", self)
+            act_dup.triggered.connect(
+                lambda: self._run_parent_vault_action("duplicate_vault_track", safe_name, refresh_after=True)
+            )
+            menu.addAction(act_dup)
+
+            act_del = QAction("🗑 Move to Recycle Bin", self)
+            act_del.triggered.connect(self.move_selected_to_bin)
+            menu.addAction(act_del)
+
+            menu.addSeparator()
+
+            act_reveal = QAction("Show in File Explorer", self)
+            act_reveal.triggered.connect(
+                lambda: self._run_parent_vault_action("reveal_vault_track_in_explorer", safe_name)
+            )
+            menu.addAction(act_reveal)
+
+            act_props = QAction("Properties", self)
+            act_props.triggered.connect(
+                lambda: self._run_parent_vault_action("show_vault_track_properties", safe_name)
+            )
+            menu.addAction(act_props)
+        else:
+            act_new = QAction("+ New Track", self)
+            act_new.triggered.connect(
+                lambda: (self._run_parent_vault_action("new_track", refresh_after=True), self.accept())
+            )
+            menu.addAction(act_new)
+
+            act_refresh = QAction("Refresh Vault", self)
+            act_refresh.triggered.connect(self.refresh_all)
+            menu.addAction(act_refresh)
+
+        menu.exec(self.active_list.mapToGlobal(pos))
+
+    def _show_bin_context_menu(self, pos):
+        item = self.bin_list.itemAt(pos)
+        if item:
+            self.bin_list.setCurrentItem(item)
+
+        menu = self._build_vault_context_menu()
+        if item:
+            entry = item.data(Qt.UserRole) or {}
+            fpath = os.path.normpath(entry.get("filepath", ""))
+
+            act_restore = QAction("♻ Restore to Vault", self)
+            act_restore.triggered.connect(self.restore_selected_from_bin)
+            menu.addAction(act_restore)
+
+            act_perm = QAction("🔥 Delete Permanently", self)
+            act_perm.triggered.connect(self.permanently_delete_selected)
+            menu.addAction(act_perm)
+
+            menu.addSeparator()
+
+            act_reveal = QAction("Show in File Explorer", self)
+            act_reveal.triggered.connect(
+                lambda: (
+                    subprocess.Popen(["explorer", "/select,", fpath])
+                    if os.name == "nt" and os.path.exists(fpath)
+                    else os.startfile(self.trash_dir)
+                )
+            )
+            menu.addAction(act_reveal)
+        else:
+            if self.bin_list.count() > 0:
+                act_empty = QAction("Empty Recycle Bin", self)
+                act_empty.triggered.connect(self.empty_recycle_bin)
+                menu.addAction(act_empty)
+
+            act_refresh = QAction("Refresh Recycle Bin", self)
+            act_refresh.triggered.connect(self.refresh_all)
+            menu.addAction(act_refresh)
+
+        menu.exec(self.bin_list.mapToGlobal(pos))
 
 
 # =====================================================================
@@ -4731,7 +5582,7 @@ class FullScreenLyricPreviewDialog(QDialog):
         """)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(36, 24, 36, 24)
+        root.setContentsMargins(36, 24, 36, 0)
         root.setSpacing(12)
 
         # --- MINIMAL TOP BAR ---
@@ -4769,7 +5620,8 @@ class FullScreenLyricPreviewDialog(QDialog):
         root.addLayout(top_bar)
 
         # --- CENTERED SPOTIFY-STYLE LYRIC STAGE ---
-        from PySide6.QtWidgets import QTextBrowser
+        from PySide6.QtWidgets import QTextBrowser, QGraphicsDropShadowEffect
+        from PySide6.QtGui import QPalette, QPainter, QLinearGradient
 
         stage_row = QHBoxLayout()
         stage_row.addStretch(1)
@@ -4789,7 +5641,6 @@ class FullScreenLyricPreviewDialog(QDialog):
                 selection-color: #FFFFFF;
             }}
         """)
-        from PySide6.QtGui import QPalette
         pal = self.viewer.palette()
         pal.setColor(QPalette.Highlight, QColor(t["accent"]))
         pal.setColor(QPalette.HighlightedText, QColor("#FFFFFF"))
@@ -4799,30 +5650,55 @@ class FullScreenLyricPreviewDialog(QDialog):
 
         root.addLayout(stage_row, 1)
 
-        # --- FLOATING MINIMAL AUTO-SCROLL DOCK ---
-        dock_row = QHBoxLayout()
-        dock_row.addStretch()
+        # --- BOTTOM BLACK GRADIENT FADE OVERLAY ---
+        class _BottomFadeOverlay(QWidget):
+            def __init__(self, parent=None):
+                super().__init__(parent)
+                self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+                self.setAttribute(Qt.WA_TranslucentBackground, True)
 
-        dock = QFrame()
-        dock.setStyleSheet("""
+            def paintEvent(self, event):
+                painter = QPainter(self)
+                grad = QLinearGradient(0, 0, 0, self.height())
+                grad.setColorAt(0.00, QColor(0, 0, 0, 0))
+                grad.setColorAt(0.18, QColor(0, 0, 0, 22))
+                grad.setColorAt(0.36, QColor(0, 0, 0, 72))
+                grad.setColorAt(0.54, QColor(0, 0, 0, 145))
+                grad.setColorAt(0.72, QColor(0, 0, 0, 215))
+                grad.setColorAt(0.86, QColor(0, 0, 0, 248))
+                grad.setColorAt(1.00, QColor(0, 0, 0, 255))
+                painter.fillRect(self.rect(), grad)
+
+        self._bottom_fade = _BottomFadeOverlay(self)
+
+        # --- FLOATING AUTO-SCROLL DOCK (ELEVATED ABOVE GRADIENT) ---
+        self._floating_dock = QFrame(self)
+        self._floating_dock.setStyleSheet("""
             QFrame {
-                background-color: #12101B;
-                border: 1px solid #2D2B3D;
-                border-radius: 22px;
+                background-color: rgba(18, 16, 27, 238);
+                border: 1px solid #35324A;
+                border-radius: 23px;
             }
         """)
-        dock_lay = QHBoxLayout(dock)
-        dock_lay.setContentsMargins(14, 8, 16, 8)
+        shadow = QGraphicsDropShadowEffect(self._floating_dock)
+        shadow.setBlurRadius(28)
+        shadow.setOffset(0, 8)
+        shadow.setColor(QColor(0, 0, 0, 190))
+        self._floating_dock.setGraphicsEffect(shadow)
+
+        dock_lay = QHBoxLayout(self._floating_dock)
+        dock_lay.setContentsMargins(16, 9, 18, 9)
         dock_lay.setSpacing(12)
 
         self.btn_auto_scroll = QPushButton("▶  Auto Scroll")
+        self.btn_auto_scroll.setMinimumWidth(140)
         self.btn_auto_scroll.setCheckable(True)
         self.btn_auto_scroll.setCursor(Qt.PointingHandCursor)
         self.btn_auto_scroll.clicked.connect(self._toggle_auto_scroll)
         dock_lay.addWidget(self.btn_auto_scroll)
 
         lbl_spd = QLabel("Speed")
-        lbl_spd.setStyleSheet("color: #A1A1AA; font-size: 11px; font-weight: 700; border: none;")
+        lbl_spd.setStyleSheet("color: #A1A1AA; font-size: 11px; font-weight: 700; border: none; background: transparent;")
         dock_lay.addWidget(lbl_spd)
 
         self.speed_slider = QSlider(Qt.Horizontal)
@@ -4836,7 +5712,7 @@ class FullScreenLyricPreviewDialog(QDialog):
 
         self.lbl_speed_val = QLabel("1.0x")
         self.lbl_speed_val.setFixedWidth(34)
-        self.lbl_speed_val.setStyleSheet("color: #C6BEF0; font-family: 'Consolas'; font-size: 11px; font-weight: 700; border: none;")
+        self.lbl_speed_val.setStyleSheet("color: #C6BEF0; font-family: 'Consolas'; font-size: 11px; font-weight: 700; border: none; background: transparent;")
         dock_lay.addWidget(self.lbl_speed_val)
 
         btn_top = QPushButton("↑ Top")
@@ -4844,9 +5720,89 @@ class FullScreenLyricPreviewDialog(QDialog):
         btn_top.clicked.connect(self._scroll_to_top)
         dock_lay.addWidget(btn_top)
 
-        dock_row.addWidget(dock)
-        dock_row.addStretch()
-        root.addLayout(dock_row)
+        self._floating_dock.adjustSize()
+        self._reposition_floating_overlays()
+
+    def _detect_custom_bottom_dock_height(self) -> int:
+        """Detect extra height occupied by floating 3rd-party bottom docks (e.g., MyDockFinder, Nexus, RocketDock)."""
+        if sys.platform != "win32":
+            return 0
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            GWL_EXSTYLE = -20
+            WS_EX_TOPMOST = 0x00000008
+            WS_EX_TOOLWINDOW = 0x00000080
+
+            scr = self.screen() or self.main_win.screen()
+            if scr is None:
+                return 0
+            avail = scr.availableGeometry()
+            dpr = scr.devicePixelRatio() or 1.0
+            avail_bottom_px = int((avail.y() + avail.height()) * dpr)
+            avail_width_px = int(avail.width() * dpr)
+            own_hwnd = int(self.winId())
+
+            max_overlap_px = 0
+            WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            def _enum_cb(hwnd, lparam):
+                nonlocal max_overlap_px
+                if hwnd == own_hwnd or not user32.IsWindowVisible(hwnd):
+                    return True
+                ex_style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+                if not (ex_style & WS_EX_TOPMOST):
+                    return True
+                rect = wintypes.RECT()
+                if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+                    win_w = rect.right - rect.left
+                    win_h = rect.bottom - rect.top
+                    # Bottom-anchored bar/dock: wide enough, reasonable dock height, touching bottom edge
+                    if (
+                        win_w >= avail_width_px * 0.25
+                        and 28 <= win_h <= 180
+                        and abs(rect.bottom - avail_bottom_px) <= 24
+                    ):
+                        overlap = avail_bottom_px - rect.top
+                        if overlap > max_overlap_px:
+                            max_overlap_px = overlap
+                return True
+
+            user32.EnumWindows(WNDENUMPROC(_enum_cb), 0)
+            return int(max_overlap_px / dpr)
+        except Exception:
+            return 0
+
+    def _reposition_floating_overlays(self):
+        w, h = self.width(), self.height()
+        base_margin = max(44, min(72, int(h * 0.05)))
+        custom_dock_h = self._detect_custom_bottom_dock_height()
+        bottom_offset = base_margin + custom_dock_h
+
+        fade_h = bottom_offset + 120
+        if hasattr(self, "_bottom_fade"):
+            self._bottom_fade.setGeometry(0, max(0, h - fade_h), w, fade_h)
+            self._bottom_fade.raise_()
+        if hasattr(self, "_floating_dock"):
+            self._floating_dock.adjustSize()
+            dw = self._floating_dock.width()
+            dh = self._floating_dock.height()
+            self._floating_dock.move((w - dw) // 2, max(0, h - dh - bottom_offset))
+            self._floating_dock.raise_()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        scr = self.screen() or self.main_win.screen()
+        if scr is not None:
+            # Respect taskbar area so bottom controls are never clipped
+            self.setGeometry(scr.availableGeometry())
+        self._reposition_floating_overlays()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._reposition_floating_overlays()
 
     def _populate_lyrics(self):
         import html as html_mod
@@ -5006,7 +5962,7 @@ class FullScreenLyricPreviewDialog(QDialog):
         super().closeEvent(event)
 
 
-APP_VERSION = "1.1.0 BETA"
+APP_VERSION = "1.2.0"
 GITHUB_REPO = "muhdrasydan99/nocturne"
 GITHUB_LATEST_API = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 
@@ -5273,6 +6229,122 @@ class LyricsAnalyzerDialog(QDialog):
             f"EXERCISE:\n{res.get('exercise', '')}\n\nNEXT STEP:\n{res.get('next_step', '')}"
         )
 
+class CollapsibleSection(QFrame):
+    """Compact right-inspector section with an expand/collapse header."""
+
+    def __init__(self, title: str, expanded: bool = True, parent=None):
+        super().__init__(parent)
+        self.setObjectName("CollapsibleSection")
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(4)
+        self.toggle_btn = QToolButton()
+        self.toggle_btn.setObjectName("SectionToggle")
+        # Escape ampersands so they are displayed literally, not treated as mnemonics.
+        self.toggle_btn.setText(title.upper().replace("&", "&&"))
+        self.toggle_btn.setCheckable(True)
+        self.toggle_btn.setChecked(bool(expanded))
+        self.toggle_btn.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.toggle_btn.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
+        self.toggle_btn.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.toggle_btn.setCursor(Qt.PointingHandCursor)
+        self.toggle_btn.toggled.connect(self._set_expanded)
+        outer.addWidget(self.toggle_btn)
+        self.body = QWidget()
+        self.body.setObjectName("SectionBody")
+        self.body_layout = QVBoxLayout(self.body)
+        self.body_layout.setContentsMargins(0, 0, 0, 6)
+        self.body_layout.setSpacing(8)
+        outer.addWidget(self.body)
+        self.body.setVisible(bool(expanded))
+
+    def _set_expanded(self, expanded: bool):
+        self.body.setVisible(bool(expanded))
+        self.toggle_btn.setArrowType(Qt.DownArrow if expanded else Qt.RightArrow)
+
+    def addWidget(self, widget):
+        self.body_layout.addWidget(widget)
+        return widget
+
+    def addLayout(self, layout):
+        self.body_layout.addLayout(layout)
+        return layout
+
+
+class MiniWaveform(QWidget):
+    """Deterministic little waveform thumbnail for recent-track cards (no font glyphs needed)."""
+
+    def __init__(self, seed_text: str, accent_provider, parent=None):
+        super().__init__(parent)
+        digest = hashlib.md5((seed_text or "track").encode("utf-8")).digest()
+        self._seed = int.from_bytes(digest[:4], "big") or 1
+        self._accent_provider = accent_provider
+        self.setFixedSize(74, 38)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        try:
+            accent = QColor(self._accent_provider())
+        except Exception:
+            accent = QColor("#8B5CF6")
+        bars = 18
+        gap = 2
+        bar_w = max(2, (self.width() - gap * (bars - 1)) // bars)
+        mid = self.height() // 2
+        rnd = self._seed
+        painter.setPen(Qt.NoPen)
+        for i in range(bars):
+            rnd = (rnd * 1103515245 + 12345) & 0x7FFFFFFF
+            h = 6 + (rnd % (self.height() - 8))
+            x = i * (bar_w + gap)
+            color = QColor(accent)
+            color.setAlpha(120 + (rnd % 120))
+            painter.setBrush(QBrush(color))
+            painter.drawRoundedRect(QRect(x, mid - h // 2, bar_w, h), 2, 2)
+        painter.end()
+
+
+class ProjectThumb(QWidget):
+    """Deterministic album-style waveform thumbnail for project rows (paints nothing but bars)."""
+
+    def __init__(self, seed_text: str, palette_provider, size=(52, 40), parent=None):
+        super().__init__(parent)
+        digest = hashlib.md5((seed_text or "track").encode("utf-8")).digest()
+        self._seed = int.from_bytes(digest[:4], "big") or 1
+        self._palette_provider = palette_provider
+        self.setFixedSize(*size)
+
+    def paintEvent(self, _event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        try:
+            pal = self._palette_provider()
+        except Exception:
+            pal = get_theme_palette("purple")
+        accent = QColor(pal.get("accent", "#8B5CF6"))
+        # rounded plate
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QBrush(QColor(pal.get("bg_elevated", "#101018"))))
+        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 8, 8)
+        bars = 9
+        usable_w = self.width() - 8
+        inner_w = min(usable_w, bars * 6)
+        x0 = (self.width() - inner_w) // 2
+        step = inner_w // bars
+        bar_w = max(2, step - 2)
+        mid = self.height() // 2
+        rnd = self._seed
+        for i in range(bars):
+            rnd = (rnd * 1103515245 + 12345) & 0x7FFFFFFF
+            h = 6 + (rnd % max(6, self.height() - 14))
+            color = QColor(accent)
+            color.setAlpha(150 + (rnd % 90))
+            painter.setBrush(QBrush(color))
+            painter.drawRoundedRect(QRect(x0 + i * step, mid - h // 2, bar_w, h), 1, 1)
+        painter.end()
+
+
 class NocturneMainWindow(QMainWindow):
     def __init__(self, profiles_root: str, profile_name: str, on_switch_profile_callback):
         super().__init__()
@@ -5330,8 +6402,8 @@ class NocturneMainWindow(QMainWindow):
         self.metro_sync_timer.setTimerType(Qt.PreciseTimer)
         self.metro_sync_timer.setInterval(4)
         self.metro_sync_timer.timeout.connect(self._poll_metronome_master_clock)
-        self._last_left_width = 330
-        self._last_right_width = 360
+        self._last_left_width = 260
+        self._last_right_width = 330
 
         self.search_matches = []
         self.current_search_idx = -1
@@ -5344,6 +6416,7 @@ class NocturneMainWindow(QMainWindow):
         self.trash_dir = os.path.join(self.profile_dir, "tracks_trash")
         os.makedirs(self.vault_dir, exist_ok=True)
         os.makedirs(self.trash_dir, exist_ok=True)
+        self.current_track_safe_name = None
         self.current_track_created_at = None
         self.settings_file = os.path.join(self.profile_dir, "settings.json")
         self.studio_settings = dict(DEFAULT_STUDIO_SETTINGS)
@@ -5366,6 +6439,9 @@ class NocturneMainWindow(QMainWindow):
         self.load_profile_settings()
         self.load_vault_list()
         self.load_starter_demo()
+        # Land on the Home dashboard (recent tracks & scrapbook); the resumed
+        # track stays loaded in the workspace behind the Lyrics tab.
+        self.show_workspace_page("home")
         self._warm_rhyme_index()
 
         find_sc = QShortcut(QKeySequence("Ctrl+F"), self)
@@ -5420,7 +6496,7 @@ class NocturneMainWindow(QMainWindow):
         super().closeEvent(event)
 
         # 4. Jika bukan sedang tukar profil, tamatkan keseluruhan proses PyInstaller
-        if not getattr(self, "_switching_profile", False):
+        if not getattr(self, "_switching_profile", False) and not getattr(self, "switch_requested", False):
             QApplication.processEvents()
             QApplication.quit()
             os._exit(0)
@@ -5521,81 +6597,19 @@ class NocturneMainWindow(QMainWindow):
         central = QWidget()
         self.setCentralWidget(central)
         root_layout = QVBoxLayout(central)
-        root_layout.setContentsMargins(10, 10, 10, 10)
-        root_layout.setSpacing(8)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
 
-        # --- TOP BAR ---
-        top_bar = QFrame()
-        top_bar.setObjectName("PanelCard")
-        top_bar.setFixedHeight(56)
-        top_bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        top_layout = QHBoxLayout(top_bar)
-        top_layout.setContentsMargins(12, 6, 12, 6)
-        top_layout.setSpacing(8)
 
-        app_icon_lbl = QLabel()
-        app_icon_lbl.setPixmap(create_nocturne_icon_pixmap(30))
-        app_icon_lbl.setFixedSize(30, 30)
-        top_layout.addWidget(app_icon_lbl)
+        analysis_sec = CollapsibleSection("Analyzer + Tools")
+        beat_sec = CollapsibleSection("Beat & Timing", expanded=False)
+        meta_sec = CollapsibleSection("About & Updates", expanded=False)
 
-        logo = QLabel("nocturne")
-        logo.setObjectName("TitleLogo")
-        top_layout.addWidget(logo)
-
-        self.btn_profile_cfg = QPushButton(f"👤 {self.profile_name}")
-        self.btn_profile_cfg.setObjectName("ProfileBtn")
-        self.btn_profile_cfg.setFixedHeight(32)
-        self.btn_profile_cfg.setToolTip("Edit Profile (Rename, PIN Lock, Backup .ZIP)")
-        self.btn_profile_cfg.clicked.connect(self.open_active_profile_settings)
-        top_layout.addWidget(self.btn_profile_cfg)
-
-        btn_switch = QPushButton("⇄")
-        btn_switch.setToolTip("Switch Profile")
-        btn_switch.setFixedSize(36, 32)
-        btn_switch.clicked.connect(self.trigger_profile_switch)
-        top_layout.addWidget(btn_switch)
-
-        self.track_title_input = QLineEdit("Untitled_Track_01")
-        self.track_title_input.setFixedSize(185, 32)
-        self.track_title_input.setPlaceholderText("Track Title...")
-        self.track_title_input.textChanged.connect(self.schedule_realtime_vault_update)
-        self.track_title_input.textChanged.connect(
-            lambda txt: self.setWindowTitle(f"nocturne | {self.profile_name} — {txt.strip() or 'Untitled_Track_01'}")
-        )
-        top_layout.addWidget(self.track_title_input)
-
-        btn_save = QPushButton("Save Track")
-        btn_save.setObjectName("PrimaryBtn")
-        btn_save.setFixedHeight(32)
-        btn_save.clicked.connect(self.save_track)
-        top_layout.addWidget(btn_save)
-
-        btn_new = QPushButton("+ New")
-        btn_new.setFixedHeight(32)
-        btn_new.setToolTip("Create a new track and immediately add it to the Vault")
-        btn_new.clicked.connect(self.new_track)
-        top_layout.addWidget(btn_new)
-
-        btn_lexicon = QPushButton("📚 +add-ons")
-        btn_lexicon.setFixedHeight(32)
-        btn_lexicon.clicked.connect(self.open_lexicon_manager)
-        top_layout.addWidget(btn_lexicon)
-
-        top_layout.addStretch()
-
-        self.stat_rhymes = QLabel("RHYMES: 0")
-        self.stat_rhymes.setObjectName("BadgeStat")
-        self.stat_rhymes.setFixedHeight(30)
-        top_layout.addWidget(self.stat_rhymes)
-
-        btn_gear = QPushButton("⚙")
-        btn_gear.setObjectName("GearBtn")
-        btn_gear.setFixedSize(38, 32)
-        btn_gear.setToolTip("Nocturne Studio Settings")
-        btn_gear.clicked.connect(self.open_studio_settings)
-        top_layout.addWidget(btn_gear)
-
-        root_layout.addWidget(top_bar, 0)
+        pen_dock = QFrame()
+        pen_dock.setObjectName("PenDock")
+        pen_layout = QVBoxLayout(pen_dock)
+        pen_layout.setContentsMargins(12, 10, 12, 12)
+        pen_layout.setSpacing(6)
 
         # --- MAIN 3-PANE SPLITTER ---
         self.main_splitter = QSplitter(Qt.Horizontal)
@@ -5604,65 +6618,111 @@ class NocturneMainWindow(QMainWindow):
         self.main_splitter.setHandleWidth(5)
 
         # ==========================================
-        # LEFT PANE
+        # LEFT PANE — brand, navigation, track explorer
         # ==========================================
         self.left_panel = QFrame()
-        self.left_panel.setObjectName("PanelCard")
-        self.left_panel.setMinimumWidth(315)
-        self.left_panel.setMaximumWidth(440)
-        left_outer_layout = QVBoxLayout(self.left_panel)
-        left_outer_layout.setContentsMargins(2, 2, 2, 2)
-        left_outer_layout.setSpacing(0)
+        self.left_panel.setObjectName("SidePanel")
+        self.left_panel.setMinimumWidth(260)
+        self.left_panel.setMaximumWidth(340)
+        left_layout = QVBoxLayout(self.left_panel)
+        left_layout.setContentsMargins(16, 16, 16, 14)
+        left_layout.setSpacing(6)
 
-        left_scroll = QScrollArea()
-        left_scroll.setWidgetResizable(True)
-        left_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        left_scroll_body = QWidget()
-        left_scroll_body.setStyleSheet("background-color: transparent;")
-        left_layout = QVBoxLayout(left_scroll_body)
-        left_layout.setContentsMargins(10, 10, 10, 12)
-        left_layout.setSpacing(8)
-
-        vault_hdr_row = QHBoxLayout()
-        self.vault_header_lbl = QLabel(f"the vault | {self.profile_name.upper()}", objectName="SectionHeader")
-        self.vault_header_lbl.setTextFormat(Qt.PlainText)
-        vault_hdr_row.addWidget(self.vault_header_lbl)
-        vault_hdr_row.addStretch()
-
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(9)
+        app_icon_lbl = QLabel()
+        app_icon_lbl.setPixmap(create_nocturne_icon_pixmap(28))
+        app_icon_lbl.setFixedSize(28, 28)
+        brand_row.addWidget(app_icon_lbl)
+        logo = QLabel("nocturne")
+        logo.setObjectName("TitleLogo")
+        brand_row.addWidget(logo)
+        brand_row.addStretch()
         btn_hide_left_inline = QPushButton("◀")
         btn_hide_left_inline.setObjectName("EdgeArrowBtn")
         btn_hide_left_inline.setFixedSize(24, 22)
         btn_hide_left_inline.setToolTip("Collapse Left Sidebar")
         btn_hide_left_inline.clicked.connect(lambda: self.set_left_sidebar_visible(False))
-        vault_hdr_row.addWidget(btn_hide_left_inline)
-        left_layout.addLayout(vault_hdr_row)
+        brand_row.addWidget(btn_hide_left_inline)
+        left_layout.addLayout(brand_row)
+        left_layout.addSpacing(10)
+
+        nav_group = QButtonGroup(self)
+        nav_group.setExclusive(True)
+
+        def _add_nav(text, tooltip, slot, checked=False):
+            btn = QPushButton(text)
+            btn.setObjectName("NavBtn")
+            # Only the persistent workspace item is a stateful nav tab. The rest
+            # are one-shot actions (focus editor, open analyzer/add-ons), so they
+            # must not stay highlighted after their dialog closes.
+            btn.setCheckable(checked)
+            btn.setChecked(checked)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setToolTip(tooltip)
+            btn.clicked.connect(slot)
+            nav_group.addButton(btn)
+            if not checked:
+                # One-shot actions (dialogs) must not clear the active tab highlight.
+                btn.clicked.connect(self._sync_nav_highlight)
+            left_layout.addWidget(btn)
+            return btn
+
+        self.nav_home = _add_nav(
+            "Home",
+            "Home dashboard — greeting, search, recent tracks & scrapbook",
+            lambda: self.show_workspace_page("home"),
+            True,
+        )
+        self.nav_lyrics = _add_nav(
+            "Lyrics",
+            "Open the lyric workspace",
+            lambda: self.show_workspace_page("lyrics"),
+            True,
+        )
+        _add_nav("Analysis", "Open Lyrics Analyzer for craft feedback, exercises & finishing plan", self._open_lyrics_analyzer)
+        self.nav_tools = _add_nav(
+            "Tools",
+            "Tools menu — Add-ons, Full Vault, Import / Export & Analysis",
+            self._open_tools_menu,
+        )
+        left_layout.addSpacing(10)
+
+        explorer_hdr = QHBoxLayout()
+        explorer_hdr.setSpacing(4)
+        self.vault_header_lbl = QLabel("TRACK EXPLORER", objectName="SectionHeader")
+        self.vault_header_lbl.setTextFormat(Qt.PlainText)
+        explorer_hdr.addWidget(self.vault_header_lbl)
+        explorer_hdr.addStretch()
+        btn_new_track = QPushButton("+")
+        btn_new_track.setObjectName("EdgeArrowBtn")
+        btn_new_track.setFixedSize(24, 22)
+        btn_new_track.setToolTip("Create a new track and immediately add it to the Vault")
+        btn_new_track.clicked.connect(self.new_track)
+        explorer_hdr.addWidget(btn_new_track)
+        left_layout.addLayout(explorer_hdr)
 
         self.vault_search_input = QLineEdit()
-        self.vault_search_input.setPlaceholderText("🔍 Filter tracks by title or lyrics...")
+        self.vault_search_input.setPlaceholderText("Filter tracks by title or lyrics...")
         self.vault_search_input.textChanged.connect(self.load_vault_list)
         left_layout.addWidget(self.vault_search_input)
 
         self.vault_list = QListWidget()
-        self.vault_list.setMinimumHeight(74)
-        self.vault_list.setMaximumHeight(92)
+        self.vault_list.setMinimumHeight(120)
         self.vault_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.vault_list.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         self.vault_list.setStyleSheet("QListWidget::item { padding: 3px 6px; font-size: 11px; }")
         self.vault_list.setContextMenuPolicy(Qt.CustomContextMenu)
         self.vault_list.customContextMenuRequested.connect(self.show_vault_context_menu)
         self.vault_list.itemClicked.connect(self.open_track_from_vault)
-        left_layout.addWidget(self.vault_list)
+        left_layout.addWidget(self.vault_list, 1)
 
         vault_actions_row = QHBoxLayout()
         vault_actions_row.setSpacing(4)
 
-        btn_full_vault = QPushButton("⛶ full vault")
-        btn_full_vault.setStyleSheet("padding: 4px 7px; font-size: 11px;")
-        btn_full_vault.setToolTip("Open Full Vault Window")
-        btn_full_vault.clicked.connect(lambda: self.open_full_vault_dialog(start_tab=0))
-        vault_actions_row.addWidget(btn_full_vault, 2)
-
-        self.btn_recycle_bin = QPushButton("🗑 bin (0)")
+        # The Full Vault window is reachable from the explorer context menu,
+        # the Tools nav menu and every project row's ••• menu — no sidebar button.
+        self.btn_recycle_bin = QPushButton("Bin (0)")
         self.btn_recycle_bin.setStyleSheet("padding: 4px 7px; font-size: 11px;")
         self.btn_recycle_bin.setToolTip("Open Recycle Bin to Restore or Permanently Delete Tracks")
         self.btn_recycle_bin.clicked.connect(lambda: self.open_full_vault_dialog(start_tab=1))
@@ -5677,9 +6737,36 @@ class NocturneMainWindow(QMainWindow):
         vault_actions_row.addWidget(btn_del_vault_item)
 
         left_layout.addLayout(vault_actions_row)
+        left_layout.addSpacing(8)
+
+        sidebar_divider = QFrame()
+        sidebar_divider.setObjectName("SideDivider")
+        sidebar_divider.setFixedHeight(1)
+        left_layout.addWidget(sidebar_divider)
+
+        btn_settings = QPushButton("Settings")
+        btn_settings.setObjectName("NavBtn")
+        btn_settings.setCursor(Qt.PointingHandCursor)
+        btn_settings.setToolTip("Nocturne Studio Settings")
+        btn_settings.clicked.connect(self.open_studio_settings)
+        left_layout.addWidget(btn_settings)
+
+        profile_row = QHBoxLayout()
+        profile_row.setSpacing(4)
+        self.btn_profile_cfg = QPushButton(f"{self.profile_name}")
+        self.btn_profile_cfg.setObjectName("ProfileBtn")
+        self.btn_profile_cfg.setFixedHeight(34)
+        self.btn_profile_cfg.setToolTip("Edit Profile (Rename, PIN Lock, Backup .ZIP)")
+        self.btn_profile_cfg.clicked.connect(self.open_active_profile_settings)
+        profile_row.addWidget(self.btn_profile_cfg, 1)
+        btn_switch = QPushButton("↔")
+        btn_switch.setToolTip("Switch Profile")
+        btn_switch.setFixedSize(36, 34)
+        btn_switch.clicked.connect(self.trigger_profile_switch)
+        profile_row.addWidget(btn_switch)
+        left_layout.addLayout(profile_row)
 
         # Beat Deck + Metronome
-        left_layout.addWidget(QLabel("beat player", objectName="SectionHeader"))
         t_init = get_theme_palette(getattr(self, "studio_settings", {}).get("theme", "purple"))
         self.beat_box = QFrame()
         self.beat_box.setStyleSheet(
@@ -5691,55 +6778,44 @@ class NocturneMainWindow(QMainWindow):
         self.beat_label = ElidedLabel("no beat loaded")
         self.beat_label.setTextFormat(Qt.PlainText)
         self.beat_label.setStyleSheet("color: #D4D4D8; font-size: 11px; font-weight: 600; border: none;")
-        beat_layout.addWidget(self.beat_label)
 
-        beat_btns = QHBoxLayout()
-        beat_btns.setSpacing(4)
-        self.btn_load_beat = QPushButton("load")
-        self.btn_load_beat.setFixedHeight(26)
-        self.btn_load_beat.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+        self.btn_load_beat = QPushButton("Load Beat")
+        self.btn_load_beat.setFixedHeight(32)
+        self.btn_load_beat.setStyleSheet("padding: 4px 10px; font-size: 11px;")
         self.btn_load_beat.clicked.connect(self.on_load_or_unload_beat_clicked)
 
-        self.btn_play_beat = QPushButton("▶ play")
-        self.btn_play_beat.setFixedSize(62, 26)
+        self.btn_play_beat = QPushButton("▶")
+        self.btn_play_beat.setFixedSize(44, 40)
+        self.btn_play_beat.setToolTip("Play / Pause the beat")
         self.btn_play_beat.clicked.connect(self.toggle_beat_playback)
 
-        self.btn_loop = QPushButton("🔁 loop on")
+        self.btn_loop = QPushButton("Loop: ON")
         self.btn_loop.setCheckable(True)
         self.btn_loop.setChecked(True)
-        self.btn_loop.setFixedSize(78, 26)
+        self.btn_loop.setFixedSize(96, 34)
         self.btn_loop.clicked.connect(self.toggle_loop)
 
-        beat_btns.addWidget(self.btn_load_beat, 1)
-        beat_btns.addWidget(self.btn_play_beat)
-        beat_btns.addWidget(self.btn_loop)
-        beat_layout.addLayout(beat_btns)
 
         self._update_play_button_state()
         self._update_loop_button_state()
 
-        # Seekbar + Time Readout Row
-        seek_row = QHBoxLayout()
-        seek_row.setSpacing(6)
+        # Seekbar + Time Readout (placed inside the transport bar)
         self.beat_seekbar = BeatSeekBar()
         self.beat_seekbar.scrub_started.connect(self._on_seek_scrub_started)
         self.beat_seekbar.seek_requested.connect(self._on_seek_requested)
         self.beat_seekbar.scrub_finished.connect(self._on_seek_scrub_finished)
-        seek_row.addWidget(self.beat_seekbar, 1)
 
         self.lbl_beat_time = QLabel("00:00 / 00:00")
         self.lbl_beat_time.setStyleSheet(
             "background: transparent; border: none; color: #D4D4D8; "
             "font-family: 'Consolas', monospace; font-size: 10px; font-weight: 700;"
         )
-        seek_row.addWidget(self.lbl_beat_time)
-        beat_layout.addLayout(seek_row)
 
         # Timestamp Marker Pinning & Section Jump Row
         marker_ctrl_row = QHBoxLayout()
         marker_ctrl_row.setSpacing(4)
 
-        self.btn_pin_marker = QPushButton("📍 Pin")
+        self.btn_pin_marker = QPushButton("Pin")
         self.btn_pin_marker.setFixedHeight(23)
         self.btn_pin_marker.setMinimumWidth(0)
         self.btn_pin_marker.setToolTip("Pin timestamp marker at current playback time (Ctrl+M)")
@@ -5761,7 +6837,7 @@ class NocturneMainWindow(QMainWindow):
         self.btn_pin_marker.clicked.connect(self.add_marker_at_current_time)
         marker_ctrl_row.addWidget(self.btn_pin_marker)
 
-        self.btn_stamp_line = QPushButton("⏱ Stamp")
+        self.btn_stamp_line = QPushButton("Stamp")
         self.btn_stamp_line.setFixedHeight(23)
         self.btn_stamp_line.setMinimumWidth(0)
         self.btn_stamp_line.setToolTip("Insert [MM:SS] timestamp on current lyric line (Ctrl+T)")
@@ -5828,22 +6904,12 @@ class NocturneMainWindow(QMainWindow):
         """)
         self.btn_tap_bpm.clicked.connect(self.on_tap_tempo)
         bpm_row.addWidget(self.btn_tap_bpm)
-
-        lbl_vol = QLabel("Vol:")
-        lbl_vol.setStyleSheet("background: transparent; border: none; font-size: 11px;")
-        bpm_row.addWidget(lbl_vol)
-
-        self.vol_slider = QSlider(Qt.Horizontal)
-        self.vol_slider.setRange(0, 100)
-        self.vol_slider.setValue(80)
-        self.vol_slider.setMinimumWidth(24)
-        self.vol_slider.valueChanged.connect(lambda v: self.audio_output.setVolume(v / 100.0))
-        bpm_row.addWidget(self.vol_slider, 1)
+        bpm_row.addStretch(1)
         beat_layout.addLayout(bpm_row)
 
         metro_row = QHBoxLayout()
         metro_row.setSpacing(3)
-        self.btn_metro = QPushButton("⏱ Metro: OFF")
+        self.btn_metro = QPushButton("Metro: OFF")
         self.btn_metro.setCheckable(True)
         self.btn_metro.setFixedSize(96, 24)
         self.btn_metro.setStyleSheet("padding: 3px 4px; font-size: 11px; font-weight: 600;")
@@ -5925,13 +6991,11 @@ class NocturneMainWindow(QMainWindow):
         metro_row.addWidget(self.btn_anchor_beat1)
 
         beat_layout.addLayout(metro_row)
-        left_layout.addWidget(self.beat_box)
+        beat_sec.addWidget(self.beat_box)
 
-# Punchline Vault (Scrapbook)
-        left_layout.addWidget(QLabel("scrapbook", objectName="SectionHeader"))
+        # Quick Scrapbook — lives on the Home dashboard (see build_home_page below)
         self.stash_editor = QPlainTextEdit()
-        self.stash_editor.setMinimumHeight(54)
-        self.stash_editor.setMaximumHeight(68)
+        self.stash_editor.setMinimumHeight(150)
         self.stash_editor.setPlaceholderText("Drop loose bars, hooks, or slang ideas here...")
         self.stash_editor.textChanged.connect(self.schedule_realtime_vault_update)
         self.stash_editor.setStyleSheet("""
@@ -5944,13 +7008,11 @@ class NocturneMainWindow(QMainWindow):
                 padding: 6px;
             }
         """)
-        left_layout.addWidget(self.stash_editor)
 
         # ==========================================
         # LYRICS ANALYZER (DIALOG LAUNCHER)
         # ==========================================
-        left_layout.addWidget(QLabel("LYRICS ANALYZER", objectName="SectionHeader"))
-        self.btn_coach_analyze = QPushButton("🎯 Analyze")
+        self.btn_coach_analyze = QPushButton("Analyze")
         self.btn_coach_analyze.setObjectName("PrimaryBtn")
         self.btn_coach_analyze.setMinimumWidth(0)
         self.btn_coach_analyze.setCursor(Qt.PointingHandCursor)
@@ -5971,10 +7033,11 @@ class NocturneMainWindow(QMainWindow):
         """)
         self.btn_coach_analyze.setToolTip("Open Lyrics Analyzer for craft feedback, exercises & finishing plan")
         self.btn_coach_analyze.clicked.connect(self._open_lyrics_analyzer)
-        left_layout.addWidget(self.btn_coach_analyze)
+        analysis_sec.addWidget(self.btn_coach_analyze)
 
         # Rate My Lyrics (Interactive Pen Meter)
-        left_layout.addWidget(QLabel("PEN METER", objectName="SectionHeader"))
+        pen_layout.addWidget(QLabel("PEN METER", objectName="SectionHeader"))
+        pen_layout.addWidget(QLabel("SOLID CADENCE", objectName="PenCaption"))
         t = get_theme_palette(getattr(self, "studio_settings", {}).get("theme", "purple"))
         self.rate_box = QFrame()
         self.rate_box.setStyleSheet(f"""
@@ -6006,10 +7069,15 @@ class NocturneMainWindow(QMainWindow):
         self.mini_multie_lbl.setStyleSheet("color: #A1A1AA; font-size: 10px; border: none;")
         mini_stats_col.addWidget(self.mini_multie_lbl)
 
-        self.mini_struct_lbl = QLabel("Structure & Vocab: —")
+        self.mini_struct_lbl = QLabel("Structure: —  •  Vocab: —")
         self.mini_struct_lbl.setTextFormat(Qt.PlainText)
         self.mini_struct_lbl.setStyleSheet("color: #D4D4D8; font-size: 11px; border: none;")
         mini_stats_col.addWidget(self.mini_struct_lbl)
+
+        self.mini_near_lbl = QLabel("Near: —")
+        self.mini_near_lbl.setTextFormat(Qt.PlainText)
+        self.mini_near_lbl.setStyleSheet("color: #F9A8D4; font-size: 10px; font-weight: 600; border: none;")
+        mini_stats_col.addWidget(self.mini_near_lbl)
 
         gauge_row.addLayout(mini_stats_col, 1)
         rate_layout.addLayout(gauge_row)
@@ -6024,7 +7092,7 @@ class NocturneMainWindow(QMainWindow):
 
         rate_btn_row = QHBoxLayout()
         rate_btn_row.setSpacing(5)
-        self.btn_rate_now = QPushButton("⚡ Rate Lyrics")
+        self.btn_rate_now = QPushButton("Rate Lyrics")
         self.btn_rate_now.setObjectName("PrimaryBtn")
         self.btn_rate_now.setMinimumWidth(0)
         t_init = get_theme_palette(getattr(self, "studio_settings", {}).get("theme", "purple"))
@@ -6045,29 +7113,88 @@ class NocturneMainWindow(QMainWindow):
         self.btn_rate_now.clicked.connect(self.trigger_rate_my_lyrics)
         rate_btn_row.addWidget(self.btn_rate_now, 1)
 
-        self.btn_rate_details = QPushButton("📊 Details")
+        self.btn_rate_details = QPushButton("Details")
         self.btn_rate_details.setMinimumWidth(0)
         self.btn_rate_details.setStyleSheet("padding: 5px 6px; font-size: 11px;")
-        self.btn_rate_details.setToolTip("Open Full Interactive Lyric Scorecard & Line Highlights")
+        self.btn_rate_details.setToolTip("Open Full Interactive Lyric Scorecard, Near-Rhyme Radar & Line Highlights")
         self.btn_rate_details.clicked.connect(self.open_rating_breakdown_dialog)
         rate_btn_row.addWidget(self.btn_rate_details, 1)
 
         rate_layout.addLayout(rate_btn_row)
-        left_layout.addWidget(self.rate_box)
-        left_layout.addStretch()
-
-        left_scroll.setWidget(left_scroll_body)
-        left_outer_layout.addWidget(left_scroll)
+        pen_layout.addWidget(self.rate_box)
 
         # ==========================================
         # CENTER PANE
         # ==========================================
         self.center_panel = QFrame()
-        self.center_panel.setObjectName("PanelCard")
-        self.center_panel.setMinimumWidth(420)
-        center_layout = QVBoxLayout(self.center_panel)
-        center_layout.setContentsMargins(6, 8, 6, 6)
-        center_layout.setSpacing(6)
+        self.center_panel.setObjectName("CenterPanel")
+        self.center_panel.setMinimumWidth(480)
+        center_outer = QVBoxLayout(self.center_panel)
+        center_outer.setContentsMargins(0, 0, 0, 0)
+        center_outer.setSpacing(0)
+
+        # Two workspace pages stacked in the centre column: the Home dashboard
+        # and the lyric workspace. The transport bar sits below both.
+        self.center_stack = QStackedWidget()
+        self.lyric_page = QWidget()
+        self.lyric_page.setObjectName("LyricPage")
+        center_layout = QVBoxLayout(self.lyric_page)
+        center_layout.setContentsMargins(18, 12, 18, 12)
+        center_layout.setSpacing(10)
+
+        # --- TRACK HEADER ---
+        track_header = QFrame()
+        track_header.setObjectName("TrackHeader")
+        hdr_lay = QVBoxLayout(track_header)
+        hdr_lay.setContentsMargins(2, 0, 2, 6)
+        hdr_lay.setSpacing(4)
+
+        eyebrow = QHBoxLayout()
+        eyebrow.setSpacing(6)
+        self.eyebrow_lbl = ElidedLabel(f"LYRIC WORKSPACE  •  v{APP_VERSION}")
+        self.eyebrow_lbl.setObjectName("Eyebrow")
+        eyebrow.addWidget(self.eyebrow_lbl, 1)
+
+        self.stat_rhymes = QLabel("RHYMES: 0")
+        self.stat_rhymes.setObjectName("BadgeStat")
+        self.stat_rhymes.setFixedHeight(28)
+        eyebrow.addWidget(self.stat_rhymes)
+
+        btn_header_preview = QPushButton("⛶")
+        btn_header_preview.setObjectName("GearBtn")
+        btn_header_preview.setFixedSize(34, 28)
+        btn_header_preview.setToolTip("Full Screen Lyric Preview")
+        btn_header_preview.clicked.connect(self.open_fullscreen_lyric_preview)
+        eyebrow.addWidget(btn_header_preview)
+
+        btn_new = QPushButton("+ New")
+        btn_new.setFixedHeight(28)
+        btn_new.setToolTip("Create a new track and immediately add it to the Vault")
+        btn_new.clicked.connect(self.new_track)
+        eyebrow.addWidget(btn_new)
+
+        btn_save = QPushButton("Save Track")
+        btn_save.setObjectName("PrimaryBtn")
+        btn_save.setFixedHeight(28)
+        btn_save.clicked.connect(self.save_track)
+        eyebrow.addWidget(btn_save)
+        hdr_lay.addLayout(eyebrow)
+
+        self.lbl_section_marker = QLabel("NO SECTION", objectName="SectionMarker")
+        self.lbl_section_marker.setAlignment(Qt.AlignLeft)
+        hdr_lay.addWidget(self.lbl_section_marker)
+
+        self.track_title_input = QLineEdit("Untitled_Track_01")
+        self.track_title_input.setObjectName("TrackTitleInput")
+        self.track_title_input.setPlaceholderText("Track Title...")
+        self.track_title_input.setMinimumWidth(0)
+        self.track_title_input.setFixedHeight(44)
+        self.track_title_input.textChanged.connect(self.schedule_realtime_vault_update)
+        self.track_title_input.textChanged.connect(
+            lambda txt: self.setWindowTitle(f"nocturne | {self.profile_name} — {txt.strip() or 'Untitled_Track_01'}")
+        )
+        hdr_lay.addWidget(self.track_title_input)
+        center_layout.addWidget(track_header)
 
         editor_toolbar = QHBoxLayout()
         editor_toolbar.setContentsMargins(10, 0, 10, 0)
@@ -6083,6 +7210,17 @@ class NocturneMainWindow(QMainWindow):
         self.rhyme_badge.setVisible(False)
         self.solo_rhyme_group = None
         self.rhyme_dots = []
+
+        self.btn_clean_lyrics = QPushButton("Clean Up")
+        self.btn_clean_lyrics.setObjectName("CleanLyricsBtn")
+        self.btn_clean_lyrics.setFixedHeight(24)
+        self.btn_clean_lyrics.setCursor(Qt.PointingHandCursor)
+        self.btn_clean_lyrics.setToolTip("Clean Up Lyrics — fix capitals, punctuation & song structure (Ctrl+Shift+L)")
+        self.btn_clean_lyrics.clicked.connect(self.open_lyric_cleanup_dialog)
+        editor_toolbar.addWidget(self.btn_clean_lyrics)
+
+        self.cleanup_shortcut = QShortcut(QKeySequence("Ctrl+Shift+L"), self)
+        self.cleanup_shortcut.activated.connect(self.open_lyric_cleanup_dialog)
 
         for idx, (bg_hex, fg_hex) in enumerate(RHYME_PALETTE):
             _c = QColor(bg_hex)
@@ -6127,7 +7265,7 @@ class NocturneMainWindow(QMainWindow):
         find_bar = QHBoxLayout(self.find_bar_widget)
         find_bar.setContentsMargins(10, 2, 10, 2)
         self.lyric_search_input = QLineEdit()
-        self.lyric_search_input.setPlaceholderText("🔍 Search in current lyrics (Ctrl+F)...")
+        self.lyric_search_input.setPlaceholderText("Search in current lyrics (Ctrl+F)...")
         self.lyric_search_input.setFixedHeight(30)
         self.lyric_search_input.textChanged.connect(self.perform_lyric_search)
         self.lyric_search_input.returnPressed.connect(self.next_search_match)
@@ -6167,19 +7305,121 @@ class NocturneMainWindow(QMainWindow):
         )
         self.lyric_editor.textChanged.connect(lambda: self.perform_lyric_search(self.lyric_search_input.text(), auto_jump=False))
         self.lyric_editor.textChanged.connect(self.schedule_realtime_vault_update)
+        self.lyric_editor.textChanged.connect(self._sync_live_rhyme_checker)
+        self.lyric_editor.cursorPositionChanged.connect(self._sync_live_rhyme_checker)
         self.lyric_editor.solo_changed.connect(self._on_editor_solo_changed)
         center_layout.addWidget(self.lyric_editor)
+        self.lyric_editor.cursorPositionChanged.connect(self._update_section_marker)
+        self.lyric_editor.textChanged.connect(self._update_section_marker)
+        self._update_section_marker()
+
+        # ==========================================
+        # WORKSPACE STACK: Home / project list / editor
+        # ==========================================
+        self._build_lyrics_list_page()
+        self._build_home_page()
+        self.center_stack.addWidget(self.home_page)
+        self.center_stack.addWidget(self.lyric_list_page)
+        self.center_stack.addWidget(self.lyric_page)
+        center_outer.addWidget(self.center_stack, 1)
+        self.center_stack.setCurrentWidget(self.home_page)
+        self.refresh_home_recent()
+        self.refresh_lyric_list()
+
+        # ==========================================
+        # BOTTOM AUDIO PLAYER (spans centre + right panes)
+        # ==========================================
+        transport_bar = QFrame()
+        transport_bar.setObjectName("TransportBar")
+        transport_layout = QHBoxLayout(transport_bar)
+        transport_layout.setContentsMargins(14, 8, 14, 8)
+        transport_layout.setSpacing(9)
+
+        def _player_ctrl(text, tooltip, slot):
+            b = QPushButton(text)
+            b.setObjectName("PlayerCtrl")
+            b.setFixedSize(34, 34)
+            b.setToolTip(tooltip)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(slot)
+            return b
+
+        self.btn_player_prev = _player_ctrl(
+            "⏮", "Restart beat (jump to 00:00)", self.player_seek_prev
+        )
+        self.btn_player_next = _player_ctrl(
+            "⏭", "Jump to the next timestamp marker (or the end of the beat)", self.player_seek_next
+        )
+        transport_layout.addWidget(self.btn_player_prev)
+        transport_layout.addWidget(self.btn_play_beat)
+        transport_layout.addWidget(self.btn_player_next)
+
+        self.btn_load_beat.setFixedHeight(34)
+        transport_layout.addWidget(self.btn_load_beat)
+
+        transport_info = QVBoxLayout()
+        transport_info.setSpacing(4)
+        info_row = QHBoxLayout()
+        info_row.setSpacing(8)
+        self.player_track_lbl = ElidedLabel(self.track_title_input.text().strip() or "Untitled_Track_01")
+        self.player_track_lbl.setObjectName("PlayerTitle")
+        self.player_track_lbl.setToolTip("Current project in the player")
+        info_row.addWidget(self.player_track_lbl, 1)
+        self.beat_label.setStyleSheet("color: #8A8A9A; font-size: 10px; font-weight: 600; border: none;")
+        info_row.addWidget(self.beat_label)
+        transport_info.addLayout(info_row)
+
+        transport_seek = QHBoxLayout()
+        transport_seek.setSpacing(6)
+        transport_seek.addWidget(self.beat_seekbar, 1)
+        transport_seek.addWidget(self.lbl_beat_time)
+        transport_info.addLayout(transport_seek)
+        transport_layout.addLayout(transport_info, 2)
+
+        self.vol_lbl = QLabel("VOL")
+        self.vol_lbl.setStyleSheet(
+            "background: transparent; border: none; color: #8A8A9A; font-size: 10px; font-weight: 700;"
+        )
+        transport_layout.addWidget(self.vol_lbl)
+        self.vol_slider = QSlider(Qt.Horizontal)
+        self.vol_slider.setRange(0, 100)
+        self.vol_slider.setValue(80)
+        self.vol_slider.setFixedWidth(86)
+        self.vol_slider.setToolTip("Output volume")
+        self.vol_slider.valueChanged.connect(lambda v: self.audio_output.setVolume(v / 100.0))
+        transport_layout.addWidget(self.vol_slider)
+
+        transport_layout.addWidget(self.btn_loop)
+
+        btn_player_settings = QPushButton("⚙")
+        btn_player_settings.setObjectName("GearBtn")
+        btn_player_settings.setFixedSize(34, 34)
+        btn_player_settings.setToolTip("Nocturne Studio Settings")
+        btn_player_settings.clicked.connect(self.open_studio_settings)
+        transport_layout.addWidget(btn_player_settings)
 
         # ==========================================
         # RIGHT PANE
         # ==========================================
         self.right_panel = QFrame()
-        self.right_panel.setObjectName("PanelCard")
-        self.right_panel.setMinimumWidth(315)
-        self.right_panel.setMaximumWidth(460)
-        right_layout = QVBoxLayout(self.right_panel)
-        right_layout.setContentsMargins(10, 12, 10, 12)
+        self.right_panel.setObjectName("SidePanel")
+        self.right_panel.setMinimumWidth(320)
+        self.right_panel.setMaximumWidth(430)
+        right_outer = QVBoxLayout(self.right_panel)
+        right_outer.setContentsMargins(0, 0, 0, 0)
+        right_outer.setSpacing(0)
+        right_scroll = QScrollArea()
+        right_scroll.setObjectName("SideScroll")
+        right_scroll.setWidgetResizable(True)
+        right_scroll.setFrameShape(QFrame.NoFrame)
+        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        right_body = QWidget()
+        right_body.setObjectName("RightScrollBody")
+        right_layout = QVBoxLayout(right_body)
+        right_layout.setContentsMargins(14, 14, 14, 14)
         right_layout.setSpacing(10)
+        right_scroll.setWidget(right_body)
+        right_outer.addWidget(right_scroll, 1)
 
         r_hdr_row = QHBoxLayout()
         r_hdr_row.setSpacing(4)
@@ -6188,7 +7428,7 @@ class NocturneMainWindow(QMainWindow):
         r_hdr_row.addWidget(r_hdr_lbl)
         r_hdr_row.addStretch()
 
-        self.btn_live_rhyme = QPushButton("⚡ Live Mode")
+        self.btn_live_rhyme = QPushButton("Live Mode")
         self.btn_live_rhyme.setCheckable(True)
         self.btn_live_rhyme.setChecked(False)
         self.btn_live_rhyme.setMinimumWidth(0)
@@ -6479,7 +7719,6 @@ class NocturneMainWindow(QMainWindow):
         right_layout.addWidget(self.rc_card)
 
         # --- EDITOR QUICK TOOLS ---
-        right_layout.addWidget(QLabel("EDITOR TOOLS", objectName="SectionHeader"))
         t = get_theme_palette(getattr(self, "studio_settings", {}).get("theme", "purple"))
         self.tools_box = QFrame()
         self.tools_box.setStyleSheet(f"""
@@ -6515,7 +7754,7 @@ class NocturneMainWindow(QMainWindow):
             }}
         """
 
-        self.btn_toggle_bar_counts = QPushButton("🔢  Bar Syllable Counts: ON")
+        self.btn_toggle_bar_counts = QPushButton("Syllables: ON")
         self.btn_toggle_bar_counts.setCheckable(True)
         self.btn_toggle_bar_counts.setChecked(True)
         self.btn_toggle_bar_counts.setCursor(Qt.PointingHandCursor)
@@ -6523,7 +7762,7 @@ class NocturneMainWindow(QMainWindow):
         self.btn_toggle_bar_counts.toggled.connect(self._on_toggle_bar_counts)
         tools_layout.addWidget(self.btn_toggle_bar_counts)
 
-        self.btn_toggle_rhyme_hl = QPushButton("🎨  Rhyme Highlighting: ON")
+        self.btn_toggle_rhyme_hl = QPushButton("Rhyme Highlight: ON")
         self.btn_toggle_rhyme_hl.setCheckable(True)
         self.btn_toggle_rhyme_hl.setChecked(True)
         self.btn_toggle_rhyme_hl.setCursor(Qt.PointingHandCursor)
@@ -6531,7 +7770,7 @@ class NocturneMainWindow(QMainWindow):
         self.btn_toggle_rhyme_hl.toggled.connect(self._on_toggle_rhyme_highlighting)
         tools_layout.addWidget(self.btn_toggle_rhyme_hl)
 
-        self.btn_fullscreen_preview = QPushButton("⛶  Full Screen Lyric Preview")
+        self.btn_fullscreen_preview = QPushButton("Full Screen Lyric Preview")
         self.btn_fullscreen_preview.setCursor(Qt.PointingHandCursor)
         self.btn_fullscreen_preview.setStyleSheet(f"""
             QPushButton {{
@@ -6552,8 +7791,7 @@ class NocturneMainWindow(QMainWindow):
         self.btn_fullscreen_preview.clicked.connect(self.open_fullscreen_lyric_preview)
         tools_layout.addWidget(self.btn_fullscreen_preview)
 
-        right_layout.addWidget(self.tools_box)
-        right_layout.addStretch(1)
+        analysis_sec.addWidget(self.tools_box)
 
         # --- ABOUT CARD (BOTTOM RIGHT SIDEBAR) ---
         self.about_box = QFrame()
@@ -6596,7 +7834,14 @@ class NocturneMainWindow(QMainWindow):
         self._latest_release_info = None
         QTimer.singleShot(3000, lambda: self.check_github_updates(silent=True))
 
-        right_layout.addWidget(self.about_box)
+        meta_sec.addWidget(self.about_box)
+
+        right_layout.addWidget(analysis_sec)
+        right_layout.addWidget(beat_sec)
+        right_layout.addWidget(meta_sec)
+        right_layout.addStretch(1)
+
+        right_outer.addWidget(pen_dock)
 
         
 
@@ -6610,7 +7855,7 @@ class NocturneMainWindow(QMainWindow):
         btn_expand_left = QPushButton("▶")
         btn_expand_left.setObjectName("EdgeArrowBtn")
         btn_expand_left.setFixedSize(22, 34)
-        btn_expand_left.setToolTip("Open Left Sidebar (Vault, Beat Deck & Pen Meter)")
+        btn_expand_left.setToolTip("Open Left Sidebar (Navigation & Tracks)")
         btn_expand_left.clicked.connect(lambda: self.set_left_sidebar_visible(True))
         l_strip_lay.addWidget(btn_expand_left, alignment=Qt.AlignHCenter)
         l_strip_lay.addStretch()
@@ -6625,28 +7870,66 @@ class NocturneMainWindow(QMainWindow):
         btn_expand_right = QPushButton("◀")
         btn_expand_right.setObjectName("EdgeArrowBtn")
         btn_expand_right.setFixedSize(22, 34)
-        btn_expand_right.setToolTip("Open Right Sidebar (Rhyme Engine)")
+        btn_expand_right.setToolTip("Open Right Sidebar (Rhyme Engine & Tools)")
         btn_expand_right.clicked.connect(lambda: self.set_right_sidebar_visible(True))
         r_strip_lay.addWidget(btn_expand_right, alignment=Qt.AlignHCenter)
         r_strip_lay.addStretch()
 
+        # Centre + right panes share a column that also hosts the bottom player
+        # (the player spans both columns, like the reference transport bar).
+        self.inner_splitter = QSplitter(Qt.Horizontal)
+        self.inner_splitter.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self.inner_splitter.setChildrenCollapsible(False)
+        self.inner_splitter.setHandleWidth(5)
+        self.inner_splitter.addWidget(self.center_panel)
+        self.inner_splitter.addWidget(self.right_panel)
+        self.inner_splitter.setStretchFactor(0, 1)
+        self.inner_splitter.setStretchFactor(1, 0)
+        self.inner_splitter.setSizes([890, 330])
+        self.inner_splitter.splitterMoved.connect(self._on_splitter_dragged)
+
+        content_col = QFrame()
+        content_col.setObjectName("ContentCol")
+        content_lay = QVBoxLayout(content_col)
+        content_lay.setContentsMargins(0, 0, 0, 10)
+        content_lay.setSpacing(8)
+        content_lay.addWidget(self.inner_splitter, 1)
+        content_lay.addWidget(transport_bar)
+
         self.main_splitter.addWidget(self.left_panel)
-        self.main_splitter.addWidget(self.center_panel)
-        self.main_splitter.addWidget(self.right_panel)
+        self.main_splitter.addWidget(content_col)
         self.main_splitter.setStretchFactor(0, 0)
         self.main_splitter.setStretchFactor(1, 1)
-        self.main_splitter.setStretchFactor(2, 0)
-        self.main_splitter.setSizes([315, 785, 360])
+        self.main_splitter.setSizes([260, 1180])
         self.main_splitter.splitterMoved.connect(self._on_splitter_dragged)
 
         workspace_row = QHBoxLayout()
         workspace_row.setContentsMargins(0, 0, 0, 0)
-        workspace_row.setSpacing(6)
+        workspace_row.setSpacing(0)
         workspace_row.addWidget(self.left_collapsed_strip)
         workspace_row.addWidget(self.main_splitter, 1)
         workspace_row.addWidget(self.right_collapsed_strip)
 
         root_layout.addLayout(workspace_row, 1)
+
+    def _update_section_marker(self):
+        """Show the nearest [SECTION] tag above the cursor in the track header."""
+        if not hasattr(self, "lbl_section_marker"):
+            return
+        marker = ""
+        block = self.lyric_editor.textCursor().block()
+        while block.isValid():
+            text = block.text().strip()
+            if (
+                text.startswith("[")
+                and text.endswith("]")
+                and len(text) > 2
+                and not re.fullmatch(r"\[[\d:.]+\]", text)
+            ):
+                marker = text
+                break
+            block = block.previous()
+        self.lbl_section_marker.setText(marker.upper() if marker else "NO SECTION")
 
     # --- SIDEBAR HIDE / OPEN CONTROLS ---
     def _save_workspace_ui_state(self):
@@ -6654,25 +7937,28 @@ class NocturneMainWindow(QMainWindow):
             return
         self.studio_settings["left_sidebar_visible"] = bool(self.left_panel.isVisible())
         self.studio_settings["right_sidebar_visible"] = bool(self.right_panel.isVisible())
-        self.studio_settings["left_sidebar_width"] = int(getattr(self, "_last_left_width", 315))
-        self.studio_settings["right_sidebar_width"] = int(getattr(self, "_last_right_width", 360))
+        self.studio_settings["left_sidebar_width"] = int(getattr(self, "_last_left_width", 260))
+        self.studio_settings["right_sidebar_width"] = int(getattr(self, "_last_right_width", 330))
         self.save_profile_settings()
 
     def _on_splitter_dragged(self, _pos: int, _index: int):
-        sizes = self.main_splitter.sizes()
         changed = False
-        if self.left_panel.isVisible() and sizes[0] >= 315:
+        sizes = self.main_splitter.sizes()
+        if self.left_panel.isVisible() and sizes and sizes[0] >= 260:
             self._last_left_width = sizes[0]
             changed = True
-        if self.right_panel.isVisible() and sizes[2] >= 315:
-            self._last_right_width = sizes[2]
-            changed = True
+        inner = getattr(self, "inner_splitter", None)
+        if inner is not None and self.right_panel.isVisible():
+            isz = inner.sizes()
+            if len(isz) > 1 and isz[1] >= 320:
+                self._last_right_width = isz[1]
+                changed = True
         if changed:
             self._save_workspace_ui_state()
 
     def set_left_sidebar_visible(self, visible: bool, persist: bool = True):
         sizes = self.main_splitter.sizes()
-        if not visible and self.left_panel.isVisible() and sizes[0] >= 315:
+        if not visible and self.left_panel.isVisible() and sizes and sizes[0] >= 260:
             self._last_left_width = sizes[0]
 
         self.left_panel.setVisible(visible)
@@ -6680,28 +7966,33 @@ class NocturneMainWindow(QMainWindow):
 
         if visible:
             total = max(960, self.main_splitter.width())
-            r_w = sizes[2] if self.right_panel.isVisible() else 0
-            l_w = max(315, min(440, getattr(self, "_last_left_width", 315)))
-            c_w = max(420, total - l_w - r_w)
-            self.main_splitter.setSizes([l_w, c_w, r_w])
+            l_w = max(260, min(340, getattr(self, "_last_left_width", 260)))
+            rest = max(560, total - l_w)
+            self.main_splitter.setSizes([l_w, rest])
 
         if persist:
             self._save_workspace_ui_state()
 
     def set_right_sidebar_visible(self, visible: bool, persist: bool = True):
-        sizes = self.main_splitter.sizes()
-        if not visible and self.right_panel.isVisible() and sizes[2] >= 315:
-            self._last_right_width = sizes[2]
+        inner = getattr(self, "inner_splitter", None)
+        if inner is None:
+            self.right_panel.setVisible(visible)
+            self.right_collapsed_strip.setVisible(not visible)
+            if persist:
+                self._save_workspace_ui_state()
+            return
+        sizes = inner.sizes()
+        if not visible and self.right_panel.isVisible() and len(sizes) > 1 and sizes[1] >= 320:
+            self._last_right_width = sizes[1]
 
         self.right_panel.setVisible(visible)
         self.right_collapsed_strip.setVisible(not visible)
 
         if visible:
-            total = max(960, self.main_splitter.width())
-            l_w = sizes[0] if self.left_panel.isVisible() else 0
-            r_w = max(315, min(460, getattr(self, "_last_right_width", 360)))
-            c_w = max(420, total - l_w - r_w)
-            self.main_splitter.setSizes([l_w, c_w, r_w])
+            total = max(960, inner.width())
+            r_w = max(320, min(430, getattr(self, "_last_right_width", 330)))
+            c_w = max(480, total - r_w)
+            inner.setSizes([c_w, r_w])
 
         if persist:
             self._save_workspace_ui_state()
@@ -6712,17 +8003,17 @@ class NocturneMainWindow(QMainWindow):
         self.rate_scan_bar.setVisible(True)
         self.rate_scan_bar.setValue(15)
         self.btn_rate_now.setEnabled(False)
-        self.rate_tier_lbl.setText("SCANNING RHYMES...")
+        self.rate_tier_lbl.setText("SCANNING RHYMES & SLANTS...")
         self.rate_scan_timer.start()
 
     def _step_rate_scan(self):
         self.rate_scan_step += 1
         if self.rate_scan_step == 1:
             self.rate_scan_bar.setValue(45)
-            self.rate_tier_lbl.setText("ANALYZING FLOW...")
+            self.rate_tier_lbl.setText("SCANNING NEAR RHYMES...")
         elif self.rate_scan_step == 2:
             self.rate_scan_bar.setValue(78)
-            self.rate_tier_lbl.setText("ANALYZING CADENCE...")
+            self.rate_tier_lbl.setText("ANALYZING FLOW & CADENCE...")
         else:
             self.rate_scan_timer.stop()
             self.rate_scan_bar.setValue(100)
@@ -6744,6 +8035,14 @@ class NocturneMainWindow(QMainWindow):
         self.mini_multie_lbl.setText(f"Rhyme: {bd['multies']}%  •  Flow: {bd['flow']}%")
         self.mini_struct_lbl.setText(f"Structure: {bd['structure']}%  •  Vocab: {bd['vocab']}%")
 
+        near = res.get("near") or {}
+        near_count = near.get("count", 0)
+        near_avg = near.get("avg_confidence", 0)
+        if near_count:
+            self.mini_near_lbl.setText(f"Near: {near_count}  •  {near_avg}% avg")
+        else:
+            self.mini_near_lbl.setText("Near: none yet — try a slant")
+
     def open_rating_breakdown_dialog(self):
         self._finalize_lyric_rating(animate=False)
         dlg = LyricRatingDialog(
@@ -6752,6 +8051,24 @@ class NocturneMainWindow(QMainWindow):
             on_jump_line_callback=self.lyric_editor.jump_to_line,
         )
         dlg.exec()
+
+    def open_lyric_cleanup_dialog(self):
+        text = self.lyric_editor.toPlainText()
+        if not text.strip():
+            QMessageBox.information(
+                self,
+                "Clean Up Lyrics",
+                "Add some lyrics first, then I can tidy the capitals, punctuation and structure.",
+            )
+            return
+
+        theme_id = getattr(self, "studio_settings", {}).get("theme", "purple")
+        dlg = LyricCleanupDialog(self, text, theme_id=theme_id)
+        if dlg.exec() == QDialog.Accepted:
+            cleaned = dlg.cleaned_text
+            if cleaned and cleaned != text:
+                self.lyric_editor.replace_all_text(cleaned)
+                self.lyric_editor.setFocus()
 
     # --- IN-EDITOR LYRIC SEARCH BAR ---
     def focus_lyric_search(self):
@@ -6986,7 +8303,7 @@ class NocturneMainWindow(QMainWindow):
                 pass
             self._beat_analyzer_worker = None
 
-        self.beat_label.setText(f"🎵 {os.path.basename(path)}  (Analyzing waveform...)")
+        self.beat_label.setText(f"{os.path.basename(path)}  (Analyzing waveform...)")
         worker = BeatWaveformAnalyzerWorker(path)
         worker.analysis_ready.connect(self._on_waveform_analysis_ready)
         worker.analysis_failed.connect(self._on_waveform_analysis_failed)
@@ -7017,7 +8334,7 @@ class NocturneMainWindow(QMainWindow):
             self.beat_sync_offset_ms = float(self.detected_beat_times_ms[0])
 
         rounded_bpm = max(40, min(260, round(self.detected_bpm)))
-        self.beat_label.setText(f"🎵 {os.path.basename(path)}  [{rounded_bpm} BPM]")
+        self.beat_label.setText(f"{os.path.basename(path)}  [{rounded_bpm} BPM]")
 
         if getattr(self, "metro_mode", "OFF") == "AUTO":
             self._apply_detected_waveform_tempo(rounded_bpm)
@@ -7030,7 +8347,7 @@ class NocturneMainWindow(QMainWindow):
         self.detected_bpm = None
         self.detected_beat_times_ms = []
         self.auto_beat_grid_active = False
-        self.beat_label.setText(f"🎵 {os.path.basename(path)}")
+        self.beat_label.setText(f"{os.path.basename(path)}")
 
     def _apply_detected_waveform_tempo(self, bpm_int: int):
         self._updating_bpm_from_auto = True
@@ -7196,7 +8513,7 @@ class NocturneMainWindow(QMainWindow):
         self.metro_mode = mode
         if mode == "OFF":
             self.btn_metro.setChecked(False)
-            self.btn_metro.setText("⏱ Metro: OFF")
+            self.btn_metro.setText("Metro: OFF")
             self.btn_metro.setStyleSheet("""
                 QPushButton {
                     background-color: #191922;
@@ -7215,7 +8532,7 @@ class NocturneMainWindow(QMainWindow):
             self._stop_precision_metro_clock()
         elif mode == "ON":
             self.btn_metro.setChecked(True)
-            self.btn_metro.setText("🟠 Metro: ON")
+            self.btn_metro.setText("Metro: ON")
             self.btn_metro.setStyleSheet("""
                 QPushButton {
                     background-color: #2A1F0D;
@@ -7234,7 +8551,7 @@ class NocturneMainWindow(QMainWindow):
             self._start_precision_metro_clock(lock_from_zero=True)
         elif mode == "AUTO":
             self.btn_metro.setChecked(True)
-            self.btn_metro.setText("🔵 Metro: AUTO")
+            self.btn_metro.setText("Metro: AUTO")
             self.btn_metro.setStyleSheet("""
                 QPushButton {
                     background-color: #0E2433;
@@ -7262,15 +8579,26 @@ class NocturneMainWindow(QMainWindow):
     def _update_beat_button_state(self):
         if not hasattr(self, "btn_load_beat"):
             return
+        has_beat = bool(self.beat_path)
+        for name in ("btn_player_prev", "btn_player_next"):
+            btn = getattr(self, name, None)
+            if btn is not None:
+                btn.setEnabled(has_beat)
+                btn.setToolTip(
+                    "Restart beat (jump to 00:00)" if name == "btn_player_prev"
+                    else "Jump to the next timestamp marker (or the end of the beat)"
+                    if has_beat else "Load a beat to use player navigation"
+                )
         if self.beat_path:
-            self.btn_load_beat.setText("Unload Beat")
+            self.btn_load_beat.setText("Unload")
             self.btn_load_beat.setStyleSheet("""
                 QPushButton {
                     background-color: #24131B;
                     border: 1px solid #7F1D1D;
                     color: #FCA5A5;
-                    padding: 4px 6px;
+                    padding: 4px 9px;
                     font-size: 11px;
+                    border-radius: 8px;
                 }
                 QPushButton:hover {
                     background-color: #450A0A;
@@ -7280,53 +8608,49 @@ class NocturneMainWindow(QMainWindow):
             """)
         else:
             self.btn_load_beat.setText("Load Beat")
-            self.btn_load_beat.setStyleSheet("padding: 4px 6px; font-size: 11px;")
+            self.btn_load_beat.setStyleSheet(
+                "padding: 4px 10px; font-size: 11px; border-radius: 8px;"
+            )
 
     def _update_play_button_state(self):
         if not hasattr(self, "btn_play_beat"):
             return
-        t = get_theme_palette(getattr(self, "studio_settings", {}).get("theme", "purple"))
+        # Monochrome transport button (matches the reference player's light circle)
         if self.is_playing:
-            self.btn_play_beat.setText("⏹ Stop")
-            self.btn_play_beat.setStyleSheet("""
-                QPushButton {
-                    background-color: #7F1D1D;
-                    border: 1px solid #EF4444;
-                    color: #FFFFFF;
-                    padding: 4px 6px;
-                    font-size: 11px;
-                    font-weight: 700;
-                }
-                QPushButton:hover {
-                    background-color: #991B1B;
-                    border-color: #FCA5A5;
-                    color: #FFFFFF;
-                }
-            """)
+            self.btn_play_beat.setText("⏸")
+            tip = "Pause the beat"
         else:
-            self.btn_play_beat.setText("▶ Play")
-            self.btn_play_beat.setStyleSheet(f"""
-                QPushButton {{
-                    background-color: {t["accent"]};
-                    border: 1px solid {t["accent_hover"]};
-                    color: {t["accent_fg"]};
-                    padding: 4px 6px;
-                    font-size: 11px;
-                    font-weight: 700;
-                }}
-                QPushButton:hover {{
-                    background-color: {t["accent_hover"]};
-                    border-color: {t["accent_fg"]};
-                    color: {t["accent_fg"]};
-                }}
-            """)
+            self.btn_play_beat.setText("▶")
+            tip = "Play the beat"
+        self.btn_play_beat.setToolTip(tip)
+        self.btn_play_beat.setStyleSheet("""
+            QPushButton {
+                background-color: #E8E8EE;
+                border: 1px solid #FFFFFF;
+                color: #101014;
+                border-radius: 20px;
+                font-size: 15px;
+                font-weight: 800;
+            }
+            QPushButton:hover {
+                background-color: #FFFFFF;
+            }
+            QPushButton:pressed {
+                background-color: #CFCFD8;
+            }
+            QPushButton:disabled {
+                background-color: #2A2A36;
+                border: 1px solid #363645;
+                color: #6B6B7A;
+            }
+        """)
 
     def _update_loop_button_state(self):
         if not hasattr(self, "btn_loop"):
             return
         t = get_theme_palette(getattr(self, "studio_settings", {}).get("theme", "purple"))
         if self.is_looping:
-            self.btn_loop.setText("🔁 Loop: ON")
+            self.btn_loop.setText("Loop: ON")
             self.btn_loop.setStyleSheet(f"""
                 QPushButton {{
                     background-color: {t["accent_soft"]};
@@ -7343,7 +8667,7 @@ class NocturneMainWindow(QMainWindow):
                 }}
             """)
         else:
-            self.btn_loop.setText("🔁 Loop: OFF")
+            self.btn_loop.setText("Loop: OFF")
             self.btn_loop.setStyleSheet(f"""
                 QPushButton {{
                     background-color: {t["bg_surface"]};
@@ -7506,7 +8830,7 @@ class NocturneMainWindow(QMainWindow):
         else:
             for idx, m in enumerate(self.beat_markers):
                 self.marker_combo.addItem(
-                    f"📍 {self._format_time_ms(m['time_ms'])} • {m['label']}",
+                    f"{self._format_time_ms(m['time_ms'])} • {m['label']}",
                     idx,
                 )
         self.marker_combo.blockSignals(False)
@@ -7530,11 +8854,11 @@ class NocturneMainWindow(QMainWindow):
         act_jump.triggered.connect(lambda: self.jump_to_beat_timestamp_ms(m["time_ms"], auto_play=True))
         menu.addAction(act_jump)
 
-        act_rename = QAction("✏ Rename Marker...", self)
+        act_rename = QAction("Rename Marker...", self)
         act_rename.triggered.connect(lambda: self._rename_marker(marker_idx))
         menu.addAction(act_rename)
 
-        act_del = QAction("🗑 Delete Marker", self)
+        act_del = QAction("Delete Marker", self)
         act_del.triggered.connect(lambda: self._delete_marker(marker_idx))
         menu.addAction(act_del)
 
@@ -7617,6 +8941,29 @@ class NocturneMainWindow(QMainWindow):
             self._last_synced_beat_idx = -1
         self.save_track()
 
+    def player_seek_prev(self):
+        """Transport previous — restart the beat from 00:00."""
+        if not self.beat_path:
+            return
+        self.jump_to_beat_timestamp_ms(0, auto_play=False)
+
+    def player_seek_next(self):
+        """Transport next — jump to the next pinned timestamp marker, else the end."""
+        if not self.beat_path:
+            return
+        try:
+            pos_ms = int(self._get_live_playback_ms())
+        except Exception:
+            pos_ms = 0
+        target = None
+        for marker in sorted(self.beat_markers or [], key=lambda m: m.get("time_ms", 0)):
+            if marker.get("time_ms", 0) > pos_ms + 400:
+                target = int(marker["time_ms"])
+                break
+        if target is None:
+            target = int(self.beat_duration_ms or 0)
+        self.jump_to_beat_timestamp_ms(target, auto_play=False)
+
     def toggle_beat_playback(self):
         if not self.beat_path:
             QMessageBox.information(self, "No Beat", "Load an .mp3 or .wav beat first.")
@@ -7688,8 +9035,8 @@ class NocturneMainWindow(QMainWindow):
         if is_initial_load and hasattr(self, "left_panel") and hasattr(self, "right_panel"):
             self._is_restoring_ui_state = True
             try:
-                self._last_left_width = max(315, min(440, int(self.studio_settings.get("left_sidebar_width", 315))))
-                self._last_right_width = max(315, min(460, int(self.studio_settings.get("right_sidebar_width", 360))))
+                self._last_left_width = max(260, min(340, int(self.studio_settings.get("left_sidebar_width", 260))))
+                self._last_right_width = max(320, min(430, int(self.studio_settings.get("right_sidebar_width", 330))))
                 left_vis = bool(self.studio_settings.get("left_sidebar_visible", True))
                 right_vis = bool(self.studio_settings.get("right_sidebar_visible", True))
                 self.set_left_sidebar_visible(left_vis, persist=False)
@@ -7744,13 +9091,7 @@ class NocturneMainWindow(QMainWindow):
 
         # Center Pane & Lyric Editor Background
         if hasattr(self, "center_panel"):
-            self.center_panel.setStyleSheet(f"""
-                QFrame#PanelCard {{
-                    background-color: {bg_surface};
-                    border: 1px solid {border};
-                    border-radius: 12px;
-                }}
-            """)
+            self.center_panel.setStyleSheet("")
 
         if hasattr(self, "lyric_editor"):
             self.lyric_editor.setStyleSheet(f"""
@@ -7772,7 +9113,7 @@ class NocturneMainWindow(QMainWindow):
                 f"QFrame {{ background-color: {bg_surface}; border: 1px solid {border}; border-radius: 6px; padding: 6px; }}"
             )
 
-        for btn_name in ("btn_stamp_line", "btn_tap_bpm", "btn_anchor_beat1"):
+        for btn_name in ("btn_stamp_line", "btn_tap_bpm", "btn_anchor_beat1", "btn_pin_marker"):
             btn = getattr(self, btn_name, None)
             if btn:
                 btn.setStyleSheet(f"""
@@ -7984,6 +9325,18 @@ class NocturneMainWindow(QMainWindow):
             """)
 
         # About Card
+        if hasattr(self, "stash_editor"):
+            self.stash_editor.setStyleSheet(f"""
+                QPlainTextEdit {{
+                    background-color: transparent;
+                    border: 1px solid {border};
+                    border-radius: 6px;
+                    color: #D9D5EE;
+                    font-size: 12px;
+                    padding: 6px;
+                }}
+            """)
+
         if hasattr(self, "about_box"):
             self.about_box.setStyleSheet(f"""
                 QFrame {{
@@ -8042,24 +9395,24 @@ class NocturneMainWindow(QMainWindow):
         if hasattr(self, "btn_toggle_bar_counts"):
             self.btn_toggle_bar_counts.blockSignals(True)
             self.btn_toggle_bar_counts.setChecked(show_counts)
-            self.btn_toggle_bar_counts.setText(f"🔢  Bar Syllable Counts: {'ON' if show_counts else 'OFF'}")
+            self.btn_toggle_bar_counts.setText(f"Syllables: {'ON' if show_counts else 'OFF'}")
             self.btn_toggle_bar_counts.blockSignals(False)
 
         if hasattr(self, "btn_toggle_rhyme_hl"):
             self.btn_toggle_rhyme_hl.blockSignals(True)
             self.btn_toggle_rhyme_hl.setChecked(hl_rhymes)
-            self.btn_toggle_rhyme_hl.setText(f"🎨  Rhyme Highlighting: {'ON' if hl_rhymes else 'OFF'}")
+            self.btn_toggle_rhyme_hl.setText(f"Rhyme Highlight: {'ON' if hl_rhymes else 'OFF'}")
             self.btn_toggle_rhyme_hl.blockSignals(False)
 
     def _on_toggle_bar_counts(self, checked: bool):
         self.studio_settings["show_gutter"] = bool(checked)
-        self.btn_toggle_bar_counts.setText(f"🔢  Bar Syllable Counts: {'ON' if checked else 'OFF'}")
+        self.btn_toggle_bar_counts.setText(f"Syllables: {'ON' if checked else 'OFF'}")
         self.lyric_editor.apply_settings(self.studio_settings)
         self.save_profile_settings()
 
     def _on_toggle_rhyme_highlighting(self, checked: bool):
         self.studio_settings["highlight_rhymes"] = bool(checked)
-        self.btn_toggle_rhyme_hl.setText(f"🎨  Rhyme Highlighting: {'ON' if checked else 'OFF'}")
+        self.btn_toggle_rhyme_hl.setText(f"Rhyme Highlight: {'ON' if checked else 'OFF'}")
         self.lyric_editor.apply_settings(self.studio_settings)
         self.save_profile_settings()
 
@@ -8122,10 +9475,10 @@ class NocturneMainWindow(QMainWindow):
 
             cur_title = self.track_title_input.text().strip() or "Untitled_Track_01"
             self.setWindowTitle(f"nocturne | {self.profile_name} — {cur_title}")
-            self.vault_header_lbl.setText(f"VAULT // {self.profile_name.upper()}")
+            self.vault_header_lbl.setText("TRACK EXPLORER")
             self.load_vault_list()
 
-        self.btn_profile_cfg.setText(f" {self.profile_name}")
+        self.btn_profile_cfg.setText(f"{self.profile_name}")
         self.btn_profile_cfg.setIcon(
             QIcon(build_circular_avatar_pixmap(self.profile_dir, self.profile_name, size=20, border_width=1))
         )
@@ -8265,14 +9618,64 @@ class NocturneMainWindow(QMainWindow):
 
         self.rhyme_badge.setVisible(any_rhyme_active)
 
+    @staticmethod
+    def _extract_bar_end_word(block_text: str) -> str:
+        stripped = block_text.strip()
+        if not stripped:
+            return ""
+        # Abaikan header struktur lagu seperti [Verse 1], [Chorus], dll.
+        if stripped.startswith("[") and stripped.endswith("]") and not re.match(r"^\[\d{1,2}:\d{2}\]$", stripped):
+            return ""
+        # Buang timestamp [MM:SS] sebelum ambil perkataan hujung bar
+        cleaned = re.sub(r"\[\d{1,2}:\d{2}\]", " ", stripped)
+        words = re.findall(r"[A-Za-z0-9'-]+", cleaned)
+        if not words:
+            return ""
+        return re.sub(r"^[^A-Za-z0-9]+|[^A-Za-z0-9]+$", "", words[-1])
+
+    def _sync_live_rhyme_checker(self):
+        if not (hasattr(self, "btn_live_rhyme") and self.btn_live_rhyme.isChecked()):
+            return
+        if not (hasattr(self, "rc_input_a") and hasattr(self, "rc_input_b") and hasattr(self, "lyric_editor")):
+            return
+
+        doc = self.lyric_editor.document()
+        cur = self.lyric_editor.textCursor()
+        start_pos = cur.selectionStart() if cur.hasSelection() else cur.position()
+        block = doc.findBlock(start_pos)
+
+        bar_words = []
+        while block.isValid() and len(bar_words) < 2:
+            end_word = self._extract_bar_end_word(block.text())
+            if end_word:
+                bar_words.append(end_word)
+            block = block.next()
+
+        word_a = bar_words[0] if len(bar_words) >= 1 else ""
+        word_b = bar_words[1] if len(bar_words) >= 2 else ""
+
+        if self.rc_input_a.text() == word_a and self.rc_input_b.text() == word_b:
+            return
+
+        self.rc_input_a.blockSignals(True)
+        self.rc_input_b.blockSignals(True)
+        self.rc_input_a.setText(word_a)
+        self.rc_input_b.setText(word_b)
+        self.rc_input_a.blockSignals(False)
+        self.rc_input_b.blockSignals(False)
+        self._run_rhyme_checker()
+
     def _on_live_rhyme_toggled(self, checked: bool):
         if getattr(self, "_is_restoring_ui_state", False):
             return
         self.studio_settings["live_rhyme_enabled"] = bool(checked)
         self.save_profile_settings()
+        if checked:
+            self._sync_live_rhyme_checker()
 
     def on_editor_cursor_word_changed(self, word: str, force_refresh: bool = False):
         if hasattr(self, "btn_live_rhyme") and self.btn_live_rhyme.isChecked():
+            self._sync_live_rhyme_checker()
             if len(word) < 3 and not force_refresh:
                 return  # probably still typing
             self.lookup_rhyme_word(word, from_live=True, force_refresh=force_refresh)
@@ -8286,7 +9689,9 @@ class NocturneMainWindow(QMainWindow):
         candidate_words = {target_low}
         for key in ("perfect_en", "perfect_bm", "perfect_custom", "slant"):
             for raw_entry in rhyme_data.get(key, []):
-                cleaned = re.sub(r"\s*\[.*?\]|\s*\(slang\)|\s*🔥", "", raw_entry).strip().lower()
+                cleaned = re.sub(
+                    r"\s*[·•]\d+s|\s*\[.*?\]|\s*\(slang\)|\s*🔥", "", raw_entry
+                ).strip().lower()
                 if cleaned:
                     candidate_words.add(cleaned)
 
@@ -8528,9 +9933,10 @@ class NocturneMainWindow(QMainWindow):
         if not self.rhyme_search_input.hasFocus():
             self.rhyme_search_input.setText(w)
 
-        if w_key in self._rhyme_lookup_cache:
+        cached_res = self._rhyme_lookup_cache.get(w_key)
+        if cached_res is not None and (cached_res.get("slant") or not is_rhyme_index_ready()):
             self.set_rhyme_loading(False)
-            self._apply_rhyme_lookup_result(w, from_live, self._rhyme_lookup_cache[w_key])
+            self._apply_rhyme_lookup_result(w, from_live, cached_res)
             return
 
         self._rhyme_lookup_job_id += 1
@@ -8549,11 +9955,6 @@ class NocturneMainWindow(QMainWindow):
         if job_id != self._rhyme_lookup_job_id:
             return
         self._apply_rhyme_lookup_result(word, from_live, data)
-
-    def _on_rhyme_worker_finished(self, worker, job_id: int):
-        self._cleanup_worker(worker)
-        if job_id == self._rhyme_lookup_job_id:
-            self.set_rhyme_loading(False)
 
     def _apply_rhyme_lookup_result(self, word: str, from_live: bool, data: dict):
         self._last_inspected_word = word.lower()
@@ -8579,21 +9980,22 @@ class NocturneMainWindow(QMainWindow):
         finally:
             self.list_matching_lines.setUpdatesEnabled(True)
 
-        en_items = data["perfect_en"]
-        bm_items = data["perfect_bm"]
-        pack_items = data["perfect_custom"]
-        slant_items = data["slant"]
+        en_items = list(data["perfect_en"])
+        bm_items = list(data["perfect_bm"])
+        pack_items = list(data["perfect_custom"])
+        slant_items = list(data["slant"])
 
-        seen = set()
-        all_items = []
-        for entry in en_items + bm_items + pack_items + slant_items:
-            if entry not in seen:
-                seen.add(entry)
-                all_items.append(entry)
+        # Masukkan slant [near] ke dalam EN & halaman awal ALL supaya terus kelihatan dalam pil
+        en_with_slant = list(dict.fromkeys(en_items[:40] + slant_items + en_items[40:]))
+
+        # Susun ALL supaya rima tepat & [near] muncul seimbang dari halaman 1
+        primary_exact = en_items[:6] + bm_items[:6] + pack_items[:6]
+        rest_items = en_items[6:] + bm_items[6:] + pack_items[6:]
+        all_items = list(dict.fromkeys(primary_exact + slant_items[:12] + rest_items + slant_items[12:]))
 
         self._rhyme_buckets = {
             "ALL": all_items[:150],
-            "EN": en_items[:120],
+            "EN": en_with_slant[:120],
             "BM": bm_items[:120],
             "PACKS": pack_items[:120],
             "SLANT": slant_items[:120],
@@ -8653,24 +10055,34 @@ class NocturneMainWindow(QMainWindow):
         self._update_loop_button_state()
 
     # --- VAULT STORAGE, TIMESTAMPS & VAULT SEARCH ---
-    def autosave_silent(self):
-        if self.lyric_editor.toPlainText().strip():
-            self.save_track()
-
     def _sanitize_track_filename(self, title: str) -> str:
         safe = "".join(c for c in title if c.isalnum() or c in (" ", "_", "-")).strip()
         return safe or "Untitled_Track"
 
     def save_track(self):
         title = self.track_title_input.text().strip() or "Untitled_Track"
-        safe_name = self._sanitize_track_filename(title)
+        base_safe = self._sanitize_track_filename(title)
+        prev_safe = getattr(self, "current_track_safe_name", None)
+        old_filepath = os.path.join(self.vault_dir, f"{prev_safe}.json") if prev_safe else None
+
+        safe_name = base_safe
         filepath = os.path.join(self.vault_dir, f"{safe_name}.json")
+
+        # Jika sedang rename trek sedia ada dan nama baharu bertembung dengan fail lain, elak tindih fail lain
+        if prev_safe and prev_safe != safe_name and os.path.exists(filepath):
+            idx = 2
+            while os.path.exists(os.path.join(self.vault_dir, f"{base_safe}_{idx}.json")):
+                idx += 1
+            safe_name = f"{base_safe}_{idx}"
+            filepath = os.path.join(self.vault_dir, f"{safe_name}.json")
+
         now_dt = datetime.now()
         now_str = now_dt.strftime("%d %b %Y • %I:%M %p")
 
         created_at = self.current_track_created_at
-        if not created_at and os.path.exists(filepath):
-            old_data = read_encrypted_profile_json(filepath, self.profile_dir, default={}) or {}
+        source_for_meta = old_filepath if (old_filepath and os.path.exists(old_filepath)) else filepath
+        if not created_at and source_for_meta and os.path.exists(source_for_meta):
+            old_data = read_encrypted_profile_json(source_for_meta, self.profile_dir, default={}) or {}
             created_at = old_data.get("created_at")
         if not created_at:
             created_at = now_str
@@ -8688,7 +10100,20 @@ class NocturneMainWindow(QMainWindow):
             "updated_iso": now_dt.isoformat(),
         }
         write_encrypted_profile_json(filepath, payload, self.profile_dir)
+
+        # Padam fail lama jika pengguna tukar tajuk lagu sedia ada
+        if old_filepath and prev_safe != safe_name and os.path.exists(old_filepath):
+            try:
+                os.remove(old_filepath)
+            except Exception:
+                pass
+
+        self.current_track_safe_name = safe_name
         self.load_vault_list(select_filename=safe_name)
+
+    def autosave_silent(self):
+        if getattr(self, "current_track_safe_name", None) or self.lyric_editor.toPlainText().strip():
+            self.save_track()
 
     def schedule_realtime_vault_update(self):
         if getattr(self, "_is_loading_track", False):
@@ -8738,11 +10163,304 @@ class NocturneMainWindow(QMainWindow):
             return
         os.makedirs(self.trash_dir, exist_ok=True)
         trash_count = len([f for f in os.listdir(self.trash_dir) if f.endswith(".json")])
-        self.btn_recycle_bin.setText(f"🗑 Bin ({trash_count})")
+        self.btn_recycle_bin.setText(f"Bin ({trash_count})")
+
+    def _build_home_page(self):
+        """Home dashboard: greeting, search + New Track, recent tracks, scrapbook."""
+        self.home_page = QWidget()
+        self.home_page.setObjectName("HomePage")
+        home_outer = QVBoxLayout(self.home_page)
+        home_outer.setContentsMargins(0, 0, 0, 0)
+        home_outer.setSpacing(0)
+
+        home_scroll = QScrollArea()
+        home_scroll.setObjectName("HomeScroll")
+        home_scroll.setWidgetResizable(True)
+        home_scroll.setFrameShape(QFrame.NoFrame)
+        home_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        home_body = QWidget()
+        home_body.setObjectName("HomeScrollBody")
+        home_layout = QVBoxLayout(home_body)
+        home_layout.setContentsMargins(28, 18, 28, 24)
+        home_layout.setSpacing(10)
+
+        crumb = QLabel("[Home]  Dashboard", objectName="Eyebrow")
+        crumb.setAlignment(Qt.AlignHCenter)
+        home_layout.addWidget(crumb)
+
+        self.home_greeting_lbl = QLabel(self.profile_name)
+        self.home_greeting_lbl.setObjectName("HomeTitle")
+        home_layout.addWidget(self.home_greeting_lbl)
+
+        search_row = QHBoxLayout()
+        search_row.setSpacing(8)
+        self.home_search_input = QLineEdit()
+        self.home_search_input.setPlaceholderText("Search & filter tracks...")
+        self.home_search_input.setFixedHeight(36)
+        self.home_search_input.setClearButtonEnabled(True)
+        self.home_search_input.textChanged.connect(self._on_home_search_changed)
+        search_row.addWidget(self.home_search_input, 1)
+
+        btn_home_new = QPushButton("+ New Track")
+        btn_home_new.setFixedHeight(36)
+        btn_home_new.setToolTip("Create a new track and immediately add it to the Vault")
+        btn_home_new.clicked.connect(self.new_track)
+        search_row.addWidget(btn_home_new)
+        home_layout.addLayout(search_row)
+
+        home_layout.addSpacing(8)
+        home_layout.addWidget(QLabel("RECENT TRACKS", objectName="SectionHeader"))
+        self.home_recent_host = QWidget()
+        self.home_recent_grid = QGridLayout(self.home_recent_host)
+        self.home_recent_grid.setContentsMargins(0, 4, 0, 4)
+        self.home_recent_grid.setHorizontalSpacing(10)
+        self.home_recent_grid.setVerticalSpacing(10)
+        home_layout.addWidget(self.home_recent_host)
+
+        home_layout.addSpacing(10)
+        home_layout.addWidget(QLabel("QUICK SCRAPBOOK", objectName="SectionHeader"))
+        scrap_hint = QLabel("Loose bars, hooks and slang ideas — autosaved with the current track.")
+        scrap_hint.setObjectName("HomeHint")
+        home_layout.addWidget(scrap_hint)
+        home_layout.addWidget(self.stash_editor)
+
+        home_layout.addStretch(1)
+        home_scroll.setWidget(home_body)
+        home_outer.addWidget(home_scroll)
+
+    def show_workspace_page(self, page: str):
+        """Switch the centre column: Home dashboard, lyric project list or editor."""
+        if not hasattr(self, "center_stack"):
+            return
+        if page == "home":
+            self.refresh_home_recent()
+            self.center_stack.setCurrentWidget(self.home_page)
+        elif page == "editor":
+            self.center_stack.setCurrentWidget(self.lyric_page)
+            ed = getattr(self, "lyric_editor", None)
+            if ed is not None:
+                ed.update_gutter_width(0)
+                ed.viewport().update()
+                ed.setFocus()
+        else:  # "lyrics" — the project list
+            if hasattr(self, "lyric_list_page"):
+                self.refresh_lyric_list()
+                self.center_stack.setCurrentWidget(self.lyric_list_page)
+        if getattr(self, "nav_home", None) is not None and getattr(self, "nav_lyrics", None) is not None:
+            self._sync_nav_highlight()
+        self._update_lyrics_inspector_visibility()
+
+    def _update_lyrics_inspector_visibility(self, *_args):
+        """The lyrics overview/tools block only shows on Lyrics pages (list or editor)."""
+        blk = getattr(self, "lyrics_info_block", None)
+        if blk is None or not hasattr(self, "center_stack"):
+            return
+        cur = self.center_stack.currentWidget()
+        on_lyrics = cur is getattr(self, "lyric_list_page", None) or cur is getattr(self, "lyric_page", None)
+        blk.setVisible(on_lyrics)
+        if on_lyrics:
+            self._refresh_lyrics_overview()
+
+    def _sync_nav_highlight(self, *_args):
+        """Keep Home/Lyrics nav highlight in step with the visible workspace page."""
+        if (
+            getattr(self, "nav_home", None) is None
+            or getattr(self, "nav_lyrics", None) is None
+            or getattr(self, "center_stack", None) is None
+        ):
+            return
+        on_home = self.center_stack.currentWidget() is getattr(self, "home_page", None)
+        self.nav_home.setChecked(on_home)
+        self.nav_lyrics.setChecked(not on_home)
+
+    def _on_home_search_changed(self, text: str):
+        # The Home search and the track explorer filter are the same filter.
+        if hasattr(self, "vault_search_input") and self.vault_search_input.text() != text:
+            self.vault_search_input.setText(text)   # reloads the explorer, which refreshes Home too
+            return
+        self.refresh_home_recent(text)
+
+    def _home_recent_entries(self, query: str = ""):
+        entries = []
+        if not os.path.exists(self.vault_dir):
+            return entries
+        q = (query or "").strip().lower()
+        for fname in os.listdir(self.vault_dir):
+            if not fname.endswith(".json"):
+                continue
+            fpath = os.path.join(self.vault_dir, fname)
+            safe_name = fname[:-5]
+            try:
+                mtime = os.stat(fpath).st_mtime
+            except OSError:
+                mtime = 0.0
+
+            title = safe_name
+            when_str = ""
+            lyrics_txt = ""
+            stash_txt = ""
+            bpm_val = 0
+            status_key = ""
+            beat_dur_ms = 0
+            try:
+                data = read_encrypted_profile_json(fpath, self.profile_dir, default={}) or {}
+                title = data.get("title") or safe_name
+                if data.get("updated_iso"):
+                    try:
+                        when_str = datetime.fromisoformat(data["updated_iso"]).strftime("%d %b • %I:%M %p")
+                    except ValueError:
+                        when_str = ""
+                if not when_str:
+                    when_str = data.get("updated_at") or data.get("created_at") or ""
+                if not when_str and mtime:
+                    when_str = datetime.fromtimestamp(mtime).strftime("%d %b • %I:%M %p")
+                lyrics_txt = data.get("lyrics", "")
+                stash_txt = data.get("stash", "")
+                try:
+                    bpm_val = int(data.get("bpm") or 0)
+                except (TypeError, ValueError):
+                    bpm_val = 0
+                status_key = (data.get("status") or "").strip().lower()
+                try:
+                    beat_dur_ms = int(data.get("beat_dur_ms") or 0)
+                except (TypeError, ValueError):
+                    beat_dur_ms = 0
+            except Exception:
+                pass
+
+            if q and not any(
+                q in hay.lower()
+                for hay in (safe_name, title, when_str, lyrics_txt, stash_txt)
+            ):
+                continue
+
+            entries.append(
+                {
+                    "safe": safe_name,
+                    "title": title,
+                    "when": when_str,
+                    "lyrics": lyrics_txt,
+                    "mtime": mtime,
+                    "bpm": bpm_val,
+                    "status": status_key,
+                    "beat_dur_ms": beat_dur_ms,
+                }
+            )
+
+        entries.sort(key=lambda e: e["mtime"], reverse=True)
+        return entries
+
+    def _track_full_stats(self, entry: dict) -> dict:
+        """Real per-project stats (words/lines/bars/rhymes/syllables), cached per file revision."""
+        cache = getattr(self, "_home_stats_cache", None)
+        if cache is None:
+            cache = {}
+            self._home_stats_cache = cache
+        key = (entry["safe"], entry.get("mtime", 0))
+        hit = cache.get(key)
+        if hit is not None:
+            return hit
+        lyrics = entry.get("lyrics") or ""
+        non_empty = [ln for ln in lyrics.splitlines() if ln.strip()]
+        bars = sum(1 for ln in non_empty if not ln.strip().startswith("["))
+        words = 0
+        for ln in non_empty:
+            if not ln.strip().startswith("["):
+                words += len(ln.split())
+        stats = {"words": words, "lines": len(non_empty), "bars": bars, "rhymes": 0, "syllables": 0}
+        if lyrics.strip() and len(lyrics) < 20000:
+            try:
+                res = analyze_lyrics(lyrics)
+                stats["rhymes"] = int(res.get("total_rhymes", 0))
+                stats["syllables"] = sum(
+                    int(ln.get("syllables") or 0) for ln in (res.get("lines") or [])
+                )
+            except Exception:
+                pass
+        cache[key] = stats
+        return stats
+
+    def _home_track_stats(self, entry: dict):
+        """Backwards-compatible (bars, rhymes) tuple for the Home cards."""
+        s = self._track_full_stats(entry)
+        return s["bars"], s["rhymes"]
+
+    def _build_home_track_card(self, entry: dict) -> QFrame:
+        bars, rhymes = self._home_track_stats(entry)
+        card = QFrame()
+        card.setObjectName("TrackCard")
+        card.setCursor(Qt.PointingHandCursor)
+        card.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+
+        head = QHBoxLayout()
+        head.setSpacing(10)
+        wave = MiniWaveform(
+            entry["title"],
+            accent_provider=lambda: get_theme_palette(
+                getattr(self, "studio_settings", {}).get("theme", "purple")
+            ).get("accent", "#8B5CF6"),
+        )
+        head.addWidget(wave)
+        head.addSpacing(4)
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        title_lbl = ElidedLabel(entry["title"])
+        title_lbl.setObjectName("TrackCardTitle")
+        title_col.addWidget(title_lbl)
+        when_lbl = QLabel(entry.get("when") or "—")
+        when_lbl.setObjectName("TrackCardMeta")
+        title_col.addWidget(when_lbl)
+        head.addLayout(title_col, 1)
+        lay.addLayout(head)
+
+        foot = QHBoxLayout()
+        foot.setSpacing(8)
+        pill = QLabel(f"{rhymes} RHYMES")
+        pill.setObjectName("StatPill")
+        foot.addWidget(pill)
+        bars_lbl = QLabel(f"{bars} BARS")
+        bars_lbl.setObjectName("TrackCardMeta")
+        foot.addWidget(bars_lbl)
+        foot.addStretch(1)
+        lay.addLayout(foot)
+
+        card.mousePressEvent = lambda _ev, s=entry["safe"]: self.open_track_by_safe_name(s)
+        return card
+
+    def refresh_home_recent(self, query: str | None = None):
+        if not hasattr(self, "home_recent_grid"):
+            return
+        if query is None:
+            query = self.home_search_input.text() if hasattr(self, "home_search_input") else ""
+        while self.home_recent_grid.count():
+            item = self.home_recent_grid.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.setParent(None)
+                w.deleteLater()
+        entries = self._home_recent_entries(query)[:6]
+        if not entries:
+            empty = QLabel("No tracks found — hit '+ New Track' to start writing.")
+            empty.setObjectName("HomeHint")
+            self.home_recent_grid.addWidget(empty, 0, 0, 1, 2)
+            return
+        for i, entry in enumerate(entries):
+            self.home_recent_grid.addWidget(self._build_home_track_card(entry), i // 2, i % 2)
 
     def load_vault_list(self, select_filename: str | None = None):
         self.vault_list.clear()
         self.update_trash_badge()
+        # Keep the Home dashboard's filter and recent grid in step with the explorer.
+        if hasattr(self, "home_search_input") and hasattr(self, "vault_search_input"):
+            if self.home_search_input.text() != self.vault_search_input.text():
+                self.home_search_input.setText(self.vault_search_input.text())
+            elif hasattr(self, "home_recent_grid"):
+                self.refresh_home_recent()
+        elif hasattr(self, "home_recent_grid"):
+            self.refresh_home_recent()
         if not os.path.exists(self.vault_dir):
             return
         q = self.vault_search_input.text().strip().lower() if hasattr(self, "vault_search_input") else ""
@@ -8813,6 +10531,7 @@ class NocturneMainWindow(QMainWindow):
 
         self._is_loading_track = True
         try:
+            self.current_track_safe_name = safe_name
             data = read_encrypted_profile_json(filepath, self.profile_dir, default={}) or {}
             self.track_title_input.setText(data.get("title", safe_name))
             self.bpm_spin.setValue(data.get("bpm", 140))
@@ -8865,6 +10584,7 @@ class NocturneMainWindow(QMainWindow):
         finally:
             self._is_loading_track = False
         self.load_vault_list(select_filename=safe_name)
+        self.show_workspace_page("lyrics")
 
     def open_track_from_vault(self, item: QListWidgetItem):
         safe_name = item.data(Qt.UserRole) or item.text().splitlines()[0].strip()
@@ -8895,6 +10615,8 @@ class NocturneMainWindow(QMainWindow):
 
         write_encrypted_profile_json(dst_path, data, self.profile_dir)
         os.remove(src_path)
+        if getattr(self, "current_track_safe_name", None) == safe_name:
+            self.current_track_safe_name = None
         self.load_vault_list()
 
     def delete_selected_vault_track(self):
@@ -9023,8 +10745,9 @@ class NocturneMainWindow(QMainWindow):
             os.remove(src_path)
 
         # Jika lagu yang di-rename sedang dibuka dalam editor, kemas kini tajuk aktif supaya tidak tercipta fail lama
-        cur_editor_safe = self._sanitize_track_filename(self.track_title_input.text().strip() or "Untitled_Track")
+        cur_editor_safe = getattr(self, "current_track_safe_name", None) or self._sanitize_track_filename(self.track_title_input.text().strip() or "Untitled_Track")
         if cur_editor_safe == safe_name:
+            self.current_track_safe_name = new_safe
             self._is_loading_track = True
             try:
                 self.track_title_input.setText(clean_title)
@@ -9391,18 +11114,33 @@ class NocturneMainWindow(QMainWindow):
             self._last_synced_beat_idx = -1
 
         new_title = self._generate_unique_new_track_title()
+        self.current_track_safe_name = None
         self.current_track_created_at = None
         self.track_title_input.setText(new_title)
         self.lyric_editor.clear()
         self.stash_editor.clear()
         self.toggle_rhyme_solo(None)
-        self.sidebar_gauge.set_score(0, "#9483E8", animate=False)
+        self.stat_rhymes.setText("RHYMES: 0")
+        self.lbl_section_marker.setText("NO SECTION")
+        if hasattr(self, "lyric_search_input"):
+            self.lyric_search_input.blockSignals(True)
+            self.lyric_search_input.clear()
+            self.lyric_search_input.blockSignals(False)
+        self.perform_lyric_search("")
+        if hasattr(self, "find_bar_widget"):
+            self.find_bar_widget.setVisible(False)
+        t_new = get_theme_palette(getattr(self, "studio_settings", {}).get("theme", "purple"))
+        self.sidebar_gauge.set_score(0, t_new.get("accent", "#9483E8"), animate=False)
         self.rate_tier_lbl.setText("READY TO SCAN")
-        self.rate_tier_lbl.setStyleSheet("color: #C6BEF0; font-size: 11px; font-weight: 800; border: none;")
+        self.rate_tier_lbl.setStyleSheet(
+            f"color: {t_new.get('accent_hover', '#C6BEF0')}; font-size: 11px; font-weight: 800; border: none;"
+        )
         self.mini_multie_lbl.setText("Rhyme: —  •  Flow: —")
-        self.mini_struct_lbl.setText("Structure & Vocab: —")
+        self.mini_struct_lbl.setText("Structure: —  •  Vocab: —")
+        self.mini_near_lbl.setText("Near: —")
         self.last_rating_result = None
         self.save_track()
+        self.show_workspace_page("lyrics")
         self.lyric_editor.setFocus()
 
     def load_starter_demo(self):
